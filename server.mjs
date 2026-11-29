@@ -2759,6 +2759,22 @@ app.post('/api/documents/create-review-preference', async (req, res) => {
 // MercadoPago Webhook
 app.post('/api/mercadopago/webhook', async (req, res) => {
   try {
+    const hasCanonicalWebhookSuccessEvent = async (paymentId) => {
+      const { data, error } = await supabase
+        .from('payment_events')
+        .select('id, metadata')
+        .eq('payment_id', String(paymentId))
+        .eq('event_type', 'success')
+        .eq('status', 'completed')
+        .limit(1)
+        .maybeSingle();
+
+      if (error) throw error;
+
+      const metadata = data?.metadata;
+      return !!metadata && typeof metadata === 'object' && metadata.source === 'webhook';
+    };
+
     console.log('Webhook RAW payload:', {
       body: req.body,
       query: req.query,
@@ -3388,21 +3404,21 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
       // Track payment event.
       // Idempotencia a nivel DB: el UNIQUE partial index payment_events_success_payment_once
       // garantiza una sola fila success por payment_id. Un redelivery que haya superado
-      // el SELECT previo y el claim atómico de booking llegará aquí y fallará con 23505;
-      // se trata como duplicado (DO NOTHING) y NO se re-ejecutan efectos secundarios.
+      // el SELECT previo y el claim atómico de booking llegará aquí y fallará con 23505.
+      // Solo se trata como duplicado benigno si el evento existente es canónico
+      // (source=webhook); un evento legacy no canónico se propaga como error real.
       try {
-        const { error: paymentEventError } = await supabase.from('payment_events').insert({
-          event_type: 'success',
-          payment_id: paymentId,
-          amount: payment.transaction_amount,
-          status: 'completed',
-          metadata: {
+        const { error: paymentEventError } = await supabase.rpc('record_webhook_payment_event', {
+          p_payment_id: String(paymentId),
+          p_amount: payment.transaction_amount ?? null,
+          p_user_id: userId || null,
+          p_appointment_id: null,
+          p_metadata: {
             payment_id: paymentId,
             booking_id: bookingId,
             source: 'webhook',
             user_email: userEmail || null
           },
-          user_id: userId || null,
         });
 
         if (paymentEventError) {
@@ -3414,6 +3430,12 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
             (paymentEventError.message || '').indexOf('payment_events_success_payment_once') !== -1;
 
           if (isIdempotencyConflict) {
+            if (!(await hasCanonicalWebhookSuccessEvent(paymentId))) {
+              throw new Error(
+                'payment_events success conflict without canonical webhook evidence ' +
+                'payment_id=' + paymentId + ' booking_id=' + bookingId
+              );
+            }
             console.log(
               '[webhook] step=payment_event status=already_exists event=duplicate_payment_event ' +
               'payment_id=' + paymentId + ' booking_id=' + bookingId +
@@ -3425,14 +3447,17 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
         }
       } catch (trackingError) {
         console.error('[webhook] step=booking_normalization error=payment_event', trackingError);
-        // R1: solo el conflicto reconocido por payment_events_success_payment_once es
-        // un duplicado benigno. Un fallo real al persistir el evento se propaga:
-        // el catch del webhook responde 5xx y el reintento del proveedor completa
-        // la persistencia pendiente vía la rama recovery del claim de payment_id.
+        // R1: solo el conflicto reconocido por payment_events_success_payment_once
+        // con evidencia canónica existente es un duplicado benigno. Un fallo real
+        // al persistir el evento se propaga: el catch del webhook responde 5xx y el
+        // reintento del proveedor completa la persistencia pendiente vía recovery.
         const isR1IdempotencyConflict =
           trackingError?.code === '23505' &&
           (trackingError?.message || '').indexOf('payment_events_success_payment_once') !== -1;
         if (!isR1IdempotencyConflict) {
+          throw trackingError;
+        }
+        if (!(await hasCanonicalWebhookSuccessEvent(paymentId))) {
           throw trackingError;
         }
       }

@@ -2,9 +2,11 @@
 
 **Modo:** implementación local. No se aplicó nada en producción, no se desplegó ningún Edge Function, no se reactivó el cron y no se modificaron pagos ni datos históricos.
 
+> **Actualización 29 nov 2026:** este documento describe la migración de elegibilidad. El hotfix de privilegios `20261125100000`, la compatibilidad `2F-2a` `20261127120000` y el enforcement `2F-2b` `20261128120000` se probaron localmente, sin commit ni push. `2F-2b` preserva SELECT `authenticated` para no romper dashboards admin. La suite Phase 2F pasó **70/70** en 7 archivos, incluido PostgreSQL 17 local. El Modelo A y el estado consolidado están en `SECURITY_DECISION_RECORD.md` (D-011).
+
 ## 1. Objetivo
 
-Permitir que el Edge corregido `process-weekly-payouts` solo pueda transferir pagos con evidencia canónica completa, sin modificar el webhook y sin convertir pagos históricos en elegibles.
+Permitir que el Edge corregido `process-weekly-payouts` solo pueda transferir pagos con evidencia canónica completa, sin convertir pagos históricos en elegibles. La migración de elegibilidad no modifica el webhook; el endurecimiento posterior del handler está en working tree, sin commit.
 
 La migración cierra el gap detectado:
 
@@ -18,11 +20,29 @@ Sin un puente en base de datos, los pagos canónicos futuros no serían elegible
 ## 2. Cambios creados
 
 - `supabase/migrations/20261125120000_phase2f_payout_eligibility.sql`
+- `supabase/migrations/20261125100000_phase2f_payment_events_privilege_hotfix.sql`
+- `supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql` (`2F-2a`)
+- `supabase/migrations/20261128120000_phase2f_integrity_enforcement.sql` (`2F-2b`)
 - `server/payoutEligibilityMigration.test.mjs`
 - `server/payoutIntegrity.test.mjs` actualizado para aplicar la migración real en PGlite
+- `server/phase2fIntegrity.test.mjs`
+- `server/phase2fPrivilegeHotfix.test.mjs`
+- `server/phase2fPostgres17.integration.test.mjs`
 - `docs/security/PHASE_2F_PAYOUT_ELIGIBILITY.md`
 
-No se modificó ningún webhook, Edge Function, cron, RLS existente, servicio B1.1 ni dato de aplicación.
+La migración de elegibilidad no modificó webhooks, Edge Functions, cron, RLS existente, servicio B1.1 ni datos de aplicación. El handler del webhook, el hotfix y las migraciones `2F-2a`/`2F-2b` son cambios locales posteriores, sin commit.
+
+## 2.1 Hotfix y split de integridad
+
+El hotfix es independiente de la elegibilidad y debe aplicarse antes:
+
+- valida que `payment_events` tenga RLS y una policy admin basada en `profiles.user_id` y `auth.uid()`;
+- revoca ALL a `PUBLIC`, `anon` y `authenticated` en `payment_events`;
+- re-otorga SELECT a `authenticated` para dashboards admin;
+- revoca `TRUNCATE` en `payments` a `PUBLIC`, `anon` y `authenticated`;
+- no toca `service_role`, datos, triggers ni policies.
+
+`2F-2a` agrega el RPC, los helpers, `FOR UPDATE` y el índice único sin bloquear el webhook legacy. `2F-2b` agrega guard, inmutabilidad y evidencia canónica; requiere el backend nuevo. `2F-2b` debe conservar SELECT `authenticated`; revocarlo rompe `FunnelDashboard.tsx:155` y `analytics.tsx:208`.
 
 ## 3. Esquema
 
@@ -86,11 +106,11 @@ Solo un evento cumple todas las condiciones:
 - `status='completed'`
 - `payment_id` no nulo
 - `metadata.source='webhook'`
-- insertado por `service_role`
+- insertado o promovido por `record_webhook_payment_event()` con EXECUTE de `service_role`
 
 Si además existe un `payments.payment_gateway_id` igual a `payment_events.payment_id`, se ejecuta la reconciliación.
 
-Un insert de un evento `success/completed/source=webhook` por un rol distinto a `service_role` **se rechaza con `42501`**. Esto evita dejar eventos falsos persistidos aunque las políticas RLS actuales permitan inserts de clientes. Los eventos de analytics sin `source=webhook` no se bloquean, pero nunca confirman un pago.
+Después de aplicar `2F-2b`, un insert directo de un evento `success/completed/source=webhook` por cualquier rol, **incluido `service_role`**, se rechaza con `42501`. En `2F-2a` el insert directo de `success` con `service_role` sigue permitido para compatibilidad con el webhook legacy; el hotfix ya cierra las escrituras cliente. Solo el RPC privilegiado puede insertar o promover un evento legacy. El trigger queda como defensa en profundidad. Los eventos de analytics sin `source=webhook` no se bloquean, pero nunca confirman un pago. Bajo Modelo A, `service_role` puede invocar el RPC y fabricar evidencia canónica; la autenticidad del webhook se verifica antes en el backend.
 
 ### 4.4 Reconciliación
 
@@ -124,7 +144,7 @@ Bloquea `pending -> processing` cuando `payout_eligible` no es `true`, con `4250
 - No modifica cron.
 - No hace backfill de `payment_gateway_id`, `confirmed_at`, `confirmation_source` ni `payout_eligible`.
 - No valida el CHECK contra filas históricas.
-- No endurece RLS de `payment_events`; el bloqueo de eventos falsos de confirmación se hace en el trigger.
+- La elegibilidad no endurece RLS ni grants de `payment_events`; el hotfix separado cierra escrituras cliente y conserva SELECT admin, y el trigger de `2F-2b` queda como defensa en profundidad.
 - No convierte en elegibles los 4 pagos CLP pendientes ni el pago real de 77.000 USD.
 - No autoriza ningún payout real.
 
@@ -142,10 +162,10 @@ Después de aplicar la migración, sin backfill:
 Comando dirigido:
 
 ```text
-npx vitest run server/payoutEligibilityMigration.test.mjs server/payoutIntegrity.test.mjs
+npx vitest run server/phase2fIntegrity.test.mjs server/phase2fPrivilegeHotfix.test.mjs server/phase2fPostgres17.integration.test.mjs server/payoutEligibilityMigration.test.mjs server/paymentEventPersistence.test.mjs server/payoutIntegrity.test.mjs server/rpcPrivilegeHardening.test.mjs
 ```
 
-Resultado: **2 archivos, 33/33 tests passed**.
+Resultado: **7 archivos, 70/70 tests passed**. Incluye PGlite, PostgreSQL 17 local con `postgres:17-alpine`, matriz ACL, RLS admin, compatibilidad legacy, enforcement, idempotencia, handler y regresiones de payout.
 
 Cobertura nueva:
 
@@ -158,19 +178,27 @@ Cobertura nueva:
 - `payout_eligible=true` sin evidencia es rechazado por CHECK;
 - `pending -> processing` no elegible es bloqueado;
 - pago elegible sí puede pasar a `processing`;
-- el Edge real no transfiere filas succeeded/pending CLP sin confirmación completa.
+- el Edge real no transfiere filas succeeded/pending CLP sin confirmación completa;
+- hotfix: ACL de `payment_events`, SELECT admin, bloqueo de escrituras cliente y `TRUNCATE` en `payments`;
+- `2F-2a`: compatibilidad con webhook legacy, RPC idempotente y promoción de eventos legacy;
+- `2F-2b`: guard de INSERT directo, inmutabilidad, evidencia canónica, SELECT admin y ACL de `service_role`;
+- PostgreSQL 17 local: mismos escenarios sobre `postgres:17-alpine`.
 
 ## 8. Secuencia de despliegue recomendada
 
 No ejecutar sin autorización expresa.
 
 1. Respaldar esquema y snapshot de `payments`, `payment_events`, `payout_logs` y cron.
-2. Aplicar la migración en ventana de baja escritura. Es aditiva; el bloqueo es breve.
-3. Verificar columnas, constraint, triggers, índice y que ningún histórico quedó elegible.
-4. Desplegar el Edge corregido solo después de la migración.
-5. Mantener `weekly-payouts` inactivo.
-6. Validar con SQL que la cola elegible sigue en 0 antes de cualquier prueba controlada.
-7. Reactivar el cron solo con aprobación explícita y un pago de prueba autorizado.
+2. Aplicar el hotfix `20261125100000`; verificar ACL y SELECT admin.
+3. Aplicar elegibilidad `20261125120000` y `2F-2a` `20261127120000` en ventana de baja escritura.
+4. Verificar columnas, constraint, triggers, índice, ACL y que ningún histórico quedó elegible.
+5. Desplegar el backend que invoca `record_webhook_payment_event(...)`; validar el webhook.
+6. Verificar que el backend nuevo usa el RPC, que el webhook legacy sigue funcionando y que no quedan escrituras directas de `success`; solo entonces continuar.
+7. Aplicar `2F-2b` `20261128120000`; verificar guard, inmutabilidad, evidencia canónica y SELECT admin.
+8. Desplegar el Edge corregido solo después de la migración.
+9. Mantener `weekly-payouts` inactivo.
+10. Validar con SQL que la cola elegible sigue en 0 antes de cualquier prueba controlada.
+11. Reactivar el cron solo con aprobación explícita y un pago de prueba autorizado.
 
 ## 9. Verificación posterior
 
@@ -248,13 +276,15 @@ No revertir columnas mientras el Edge desplegado las consulte. Primero revertir 
 ## 11. Riesgos residuales
 
 - **Sin staging:** la migración y los triggers no se han probado contra una copia real de producción.
-- **RLS de `payment_events` sigue permisiva:** el trigger bloquea eventos falsos de confirmación, pero no corrige la deuda de auditoría/analytics. `docs/security/sql/05_payment_events_lockdown.sql` sigue siendo una recomendación separada.
-- **Webhook no modificado:** si en el futuro cambia `metadata.provider_payment_id` o `metadata.source`, la reconciliación deja de funcionar.
+- **RLS de `payment_events`:** conserva SELECT para `authenticated`; el hotfix cierra escrituras cliente y `2F-2b` mantiene SELECT admin. La policy `Admins can view all payment events` usa `profiles.id` y queda como deuda. `docs/security/sql/05_payment_events_lockdown.sql` sigue siendo una recomendación separada.
+- **Grants de `payments`:** siguen amplios para clientes además de RLS; el hotfix solo retira `TRUNCATE`. Endurecer el resto es deuda separada.
+- **Dashboards admin:** dependen de SELECT `authenticated` en `payment_events`; cualquier revocación total de SELECT es una regresión.
+- **Contrato de metadata:** si en el futuro cambia `metadata.provider_payment_id` o `metadata.source`, la reconciliación deja de funcionar.
 - **Pago preexistente por booking:** el webhook no convierte a `succeeded` un `payments` ya existente para el mismo booking; solo inserta si no existe. El flujo canónico actual no crea el pago antes del webhook, pero esta deuda debe vigilarse.
 - **Sin backfill:** los históricos permanecen no elegibles. Cualquier backfill futuro requiere evidencia de Mercado Pago y aprobación separada.
 - **Cron inactivo:** el sistema no paga automáticamente mientras no se autorice la reactivación.
-- **Construcción de tests:** PGlite reproduce el esquema mínimo; no sustituye una prueba de integración con Supabase real.
+- **Construcción de tests:** PGlite reproduce el esquema mínimo y PostgreSQL 17 local valida ACL/triggers, pero no sustituye una prueba contra una copia real de producción.
 
 ## 12. Dictamen
 
-La migración local está lista para revisión. Cierra el gap técnico entre el webhook canónico y el Edge sin modificar el webhook, y garantiza que ningún pago histórico se vuelva elegible. No debe aplicarse en producción ni desplegarse el Edge hasta completar revisión, respaldo y autorización explícita.
+La elegibilidad, el hotfix y el split `2F-2a`/`2F-2b` están listos para revisión local. Cierran el gap técnico entre el webhook canónico y el Edge, bloquean escrituras cliente y preservan los dashboards admin. No deben aplicarse en producción ni desplegarse el Edge hasta completar revisión, respaldo, preflight y autorización explícita.

@@ -79,7 +79,7 @@ function createDb({ seedBookings = null, runningPaymentEvents = [] } = {}) {
     notifications: [],
     notification_deliveries: [],
     counters: { paymentsInsert: 0, paymentEventsInsert: 0, confirmUpdates: 0, createUser: 0 },
-    calls: { mp: [], posthog: [], emails: [], ga4: [] },
+    calls: { mp: [], posthog: [], emails: [], ga4: [], rpc: [] },
     config: { eventsInsertFailure: null },
   };
   if (seedBookings) state.bookings.set(seedBookings.id, { ...seedBookings });
@@ -95,6 +95,60 @@ function createDb({ seedBookings = null, runningPaymentEvents = [] } = {}) {
     code: '23505',
     message: `duplicate key value violates unique constraint "${constraint}"`,
   });
+
+  function recordWebhookPaymentEvent(args = {}) {
+    state.counters.paymentEventsInsert += 1;
+    if (state.config.eventsInsertFailure) return { error: { ...state.config.eventsInsertFailure } };
+
+    const paymentId = args.p_payment_id == null ? null : String(args.p_payment_id).trim();
+    if (!paymentId) {
+      return { error: { code: '22023', message: 'p_payment_id is required for canonical webhook event' } };
+    }
+
+    const canonicalMetadata = {
+      ...(args.p_metadata || {}),
+      payment_id: paymentId,
+      source: 'webhook',
+      canonical_rpc: 'record_webhook_payment_event',
+    };
+
+    const existing = state.payment_events.find(
+      (e) => e.event_type === 'success' && e.payment_id === paymentId
+    );
+
+    if (existing) {
+      const existingIsCanonical =
+        existing.status === 'completed' &&
+        existing.metadata &&
+        existing.metadata.source === 'webhook';
+
+      if (!existingIsCanonical) {
+        existing.amount = args.p_amount ?? existing.amount;
+        existing.status = 'completed';
+        existing.metadata = {
+          ...(existing.metadata || {}),
+          ...canonicalMetadata,
+        };
+        existing.user_id = args.p_user_id ?? existing.user_id;
+        existing.appointment_id = args.p_appointment_id ?? existing.appointment_id;
+      }
+
+      return { data: existing.id, error: null };
+    }
+
+    const event = {
+      id: `pe_${state.payment_events.length}`,
+      event_type: 'success',
+      user_id: args.p_user_id ?? null,
+      payment_id: paymentId,
+      appointment_id: args.p_appointment_id ?? null,
+      amount: args.p_amount ?? null,
+      status: 'completed',
+      metadata: canonicalMetadata,
+    };
+    state.payment_events.push(event);
+    return { data: event.id, error: null };
+  }
 
   function matches(table, conds) {
     const rows = table === 'profiles' ? state.profiles : [];
@@ -175,12 +229,18 @@ function createDb({ seedBookings = null, runningPaymentEvents = [] } = {}) {
             state.payment_events.push({ ...payload, id: `pe_${state.payment_events.length}` });
             return { error: null };
           }
+          const pid = conds.find((c) => c.kind === 'eq' && c.k === 'payment_id')?.v;
           const pyid = conds.find((c) => c.kind === 'filter' && c.k === 'metadata->>payment_id')?.v;
           const etype = conds.find((c) => c.kind === 'eq' && c.k === 'event_type')?.v;
+          const status = conds.find((c) => c.kind === 'eq' && c.k === 'status')?.v;
           const row =
-            state.payment_events.find(
-              (e) => e.event_type === etype && e.metadata && e.metadata['payment_id'] === pyid
-            ) || null;
+            state.payment_events.find((e) => {
+              if (etype && e.event_type !== etype) return false;
+              if (status && e.status !== status) return false;
+              if (pid && e.payment_id !== pid) return false;
+              if (pyid && (!e.metadata || e.metadata['payment_id'] !== pyid)) return false;
+              return true;
+            }) || null;
           return { data: row ? { ...row } : null, error: null };
         }
         if (table === 'appointments') {
@@ -261,7 +321,11 @@ function createDb({ seedBookings = null, runningPaymentEvents = [] } = {}) {
 
   const supabase = {
     from,
-    rpc: async () => ({ error: null }),
+    rpc: async (name, args) => {
+      state.calls.rpc.push({ name, args });
+      if (name === 'record_webhook_payment_event') return recordWebhookPaymentEvent(args);
+      return { error: null };
+    },
     functions: { invoke: async () => ({ data: { meetLink: 'https://meet.google.com/edge-fn', source: 'jitsi' }, error: null }) },
     auth: {
       admin: {
@@ -376,6 +440,20 @@ describe('R1 — payment_events.success: el handler REAL del webhook', () => {
     const h = buildHarness({ db: createDb({ seedBookings: baseBooking() }) });
     const res = await h.deliver();
     expect(res.statusCode).toBe(200);
+    expect(h.state.calls.rpc).toHaveLength(1);
+    expect(h.state.calls.rpc[0].name).toBe('record_webhook_payment_event');
+    expect(h.state.calls.rpc[0].args).toMatchObject({
+      p_payment_id: PID,
+      p_amount: 45000,
+      p_user_id: 'U1',
+      p_appointment_id: null,
+      p_metadata: {
+        payment_id: PID,
+        booking_id: BID,
+        source: 'webhook',
+        user_email: 'client@test.invalid',
+      },
+    });
     expect(h.state.bookings.get(BID)).toMatchObject({
       status: 'confirmed',
       payment_id: PID,
@@ -406,9 +484,12 @@ describe('R1 — payment_events.success: el handler REAL del webhook', () => {
     expect(h.state.calls.mp).toHaveLength(1);
   });
 
-  it('conflicto de idempotencia reconocido (23505 payment_events_success_payment_once) es benigno: 200 y sin duplicar nada', async () => {
+  it('segundo webhook idempotente vía RPC: 200 y sin duplicar nada', async () => {
     const h = buildHarness({ db: createDb({ seedBookings: baseBooking() }) });
     expect((await h.deliver()).statusCode).toBe(200);
+    const firstSuccess = h.state.payment_events.find((e) => e.event_type === 'success');
+    const firstSuccessId = firstSuccess.id;
+    const firstSuccessAmount = firstSuccess.amount;
     const before = {
       payments: h.state.payments.length,
       emails: h.state.calls.emails.length,
@@ -425,10 +506,49 @@ describe('R1 — payment_events.success: el handler REAL del webhook', () => {
     expect(h.state.calls.posthog.length).toBe(before.posthog); // alreadyComplete -> skip
     expect(h.state.notifications.length).toBe(before.notifies);
     expect(h.state.appointments.length).toBe(1);
+    expect(h.state.calls.rpc).toHaveLength(2);
+    const successes = h.state.payment_events.filter((e) => e.event_type === 'success');
+    expect(successes).toHaveLength(1);
+    expect(successes[0].id).toBe(firstSuccessId);
+    expect(successes[0].amount).toBe(firstSuccessAmount);
+    expect(successes[0].metadata.source).toBe('webhook');
     const filtered = h.logs.filter(
       (l) => l.some((s) => typeof s === 'string' && s.includes('already_exists'))
     );
     expect(filtered.length).toBeGreaterThan(0);
+  });
+
+  it('un success legacy no canónico se promueve vía RPC: 200 y evidencia canónica sin duplicar', async () => {
+    const legacyEvent = {
+      id: 'pe_legacy',
+      event_type: 'success',
+      payment_id: PID,
+      status: 'completed',
+      metadata: { payment_id: PID, source: 'PaymentSuccess' },
+    };
+    const db = createDb({ seedBookings: baseBooking(), runningPaymentEvents: [legacyEvent] });
+    const h = buildHarness({ db });
+
+    const res = await h.deliver();
+
+    expect(res.statusCode).toBe(200);
+    expect(h.state.calls.rpc).toHaveLength(1);
+    expect(h.state.calls.rpc[0].name).toBe('record_webhook_payment_event');
+    expect(h.state.calls.rpc[0].args.p_payment_id).toBe(PID);
+    const successes = h.state.payment_events.filter((e) => e.event_type === 'success');
+    expect(successes).toHaveLength(1);
+    expect(successes[0].id).toBe('pe_legacy');
+    expect(successes[0].status).toBe('completed');
+    expect(successes[0].metadata).toMatchObject({
+      payment_id: PID,
+      booking_id: BID,
+      source: 'webhook',
+      canonical_rpc: 'record_webhook_payment_event',
+    });
+    expect(h.state.payment_events.some((e) => e.metadata.source === 'PaymentSuccess')).toBe(false);
+    expect(h.state.bookings.get(BID)).toMatchObject({ status: 'confirmed', payment_id: PID });
+    expect(h.state.appointments).toHaveLength(1);
+    expect(h.state.calls.emails).toHaveLength(3);
   });
 
   it('un error real al insertar payment_events.success NO se silencia: respuesta 500', async () => {

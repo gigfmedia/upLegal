@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const migration = read('supabase/migrations/20261125120000_phase2f_payout_eligibility.sql');
+const compatibility = read('supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql');
 const basePayments = read('supabase/migrations/20240927020000_create_payments_tables.sql')
   .match(/CREATE TABLE[\s\S]*?\n\);/)[0]
   .replaceAll('uuid_generate_v4()', 'gen_random_uuid()');
@@ -49,6 +50,7 @@ async function createDatabase() {
       event_type text NOT NULL,
       user_id uuid,
       payment_id text,
+      appointment_id uuid,
       status text,
       amount numeric,
       metadata jsonb DEFAULT '{}',
@@ -144,7 +146,7 @@ afterAll(async () => {
   await Promise.all(databases.map(db => db.close()));
 });
 
-describe('FASE 2F — migración de elegibilidad de payout', () => {
+describe('FASE 2F — migración de elegibilidad de payout', { timeout: 60_000 }, () => {
   it('es idempotente y no hace backfill de pagos históricos', async () => {
     const db = await createDatabase();
     await insertHistoricalPayment(db);
@@ -187,6 +189,82 @@ describe('FASE 2F — migración de elegibilidad de payout', () => {
       confirmation_source: 'mercadopago_webhook',
     });
     expect(row.confirmed_at).not.toBeNull();
+  });
+
+  it('el RPC canónico es idempotente y no duplica elegibilidad ni pagos', async () => {
+    const db = await createDatabase();
+    await db.exec(migration);
+    await db.exec(compatibility);
+    await insertPayment(db);
+
+    const call = (amount) =>
+      db.query(
+        `SELECT public.record_webhook_payment_event('mp_1001', $1::numeric, $2, NULL, $3::jsonb) AS id`,
+        [amount, USER, JSON.stringify({ booking_id: 'b1' })]
+      );
+
+    const first = await call(50000);
+    const firstPayment = await payment(db, PAYMENT);
+    expect(firstPayment).toMatchObject({
+      payout_eligible: true,
+      confirmation_source: 'mercadopago_webhook',
+    });
+    expect(firstPayment.confirmed_at).not.toBeNull();
+
+    const second = await call(99999);
+    expect(second.rows[0].id).toBe(first.rows[0].id);
+
+    const events = await db.query('SELECT id, amount, metadata FROM public.payment_events');
+    expect(events.rows).toHaveLength(1);
+    expect(Number(events.rows[0].amount)).toBe(50000);
+    expect(events.rows[0].metadata).toMatchObject({
+      payment_id: 'mp_1001',
+      booking_id: 'b1',
+      source: 'webhook',
+      canonical_rpc: 'record_webhook_payment_event',
+    });
+
+    const secondPayment = await payment(db, PAYMENT);
+    expect(secondPayment).toMatchObject({
+      payout_eligible: true,
+      confirmation_source: 'mercadopago_webhook',
+    });
+    expect(secondPayment.confirmed_at).toEqual(firstPayment.confirmed_at);
+    expect((await db.query('SELECT count(*)::int AS n FROM public.payments')).rows[0].n).toBe(1);
+  });
+
+  it('un success legacy no canónico no habilita y el RPC lo promueve una sola vez', async () => {
+    const db = await createDatabase();
+    await db.exec(migration);
+    await db.exec(compatibility);
+    await insertPayment(db);
+    await insertEvent(db, { paymentId: 'mp_1001', source: 'PaymentSuccess' });
+
+    expect((await payment(db, PAYMENT)).payout_eligible).toBe(false);
+    const legacy = await db.query('SELECT id FROM public.payment_events');
+    expect(legacy.rows).toHaveLength(1);
+    const legacyId = legacy.rows[0].id;
+
+    await db.query(
+      `SELECT public.record_webhook_payment_event('mp_1001', 50000, $1, NULL, '{"booking_id":"legacy"}'::jsonb)`,
+      [USER]
+    );
+
+    const events = await db.query('SELECT id, status, amount, metadata FROM public.payment_events');
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0].id).toBe(legacyId);
+    expect(events.rows[0].status).toBe('completed');
+    expect(Number(events.rows[0].amount)).toBe(50000);
+    expect(events.rows[0].metadata).toMatchObject({
+      payment_id: 'mp_1001',
+      booking_id: 'legacy',
+      source: 'webhook',
+      canonical_rpc: 'record_webhook_payment_event',
+    });
+    expect(await payment(db, PAYMENT)).toMatchObject({
+      payout_eligible: true,
+      confirmation_source: 'mercadopago_webhook',
+    });
   });
 
   it('no confirma eventos migration ni eventos insertados fuera de service_role', async () => {

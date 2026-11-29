@@ -1,8 +1,8 @@
 # Security Decision Record — LegalUp
 
 **Clasificación:** interno y confidencial  
-**Fecha:** 26 de noviembre de 2026  
-**Versión:** 1.0-draft para revisión  
+**Fecha:** 29 de noviembre de 2026<br>
+**Versión:** 1.1 — Modelo A aprobado<br>
 **Alcance:** decisiones de seguridad y estado de contención financiera desde Fase 1 hasta Fase 2F  
 **Naturaleza:** documento de decisión. No ejecuta cambios, no aplica migraciones y no reemplaza un runbook operativo.
 
@@ -19,7 +19,7 @@ Consolidar en un solo registro:
 - qué autorizaciones faltan antes de habilitar pagos o payouts;
 - qué afirmaciones son históricas y ya no deben presentarse como estado actual.
 
-Este documento se basa en evidencia documental y en el estado del repositorio. **No se verificó producción en vivo durante esta consolidación.** Por lo tanto, toda afirmación sobre producción se limita a lo que los documentos de fase registran y debe confirmarse antes de operar.
+Este documento se basa en evidencia documental y en el estado del repositorio. **No se verificó producción en vivo más allá del preflight de solo lectura documentado en §5.7.** Por lo tanto, toda afirmación sobre producción se limita a lo que los documentos de fase registran y debe confirmarse antes de operar.
 
 ---
 
@@ -77,25 +77,25 @@ Regla: una migración versionada no es una migración aplicada. Un test local no
 
 ### D-003 — No desplegar el Edge de payouts endurecido todavía
 
-**Decisión:** no desplegar `process-weekly-payouts` hasta cerrar los bloqueantes 2F-a/2F-b, aplicar y verificar la migración de elegibilidad, respaldar datos y autorizar la ventana.
+**Decisión:** no desplegar `process-weekly-payouts` hasta completar la revalidación pre-aplicación, aplicar y verificar las migraciones de elegibilidad e integridad de Fase 2F, respaldar datos y autorizar la ventana.
 
 **Razón:** el código local espera columnas que no existen en producción (`payout_eligible`, `confirmed_at`, `confirmation_source`, `payment_gateway_id`) y el esquema desplegado no tiene `payments.lawyer_user_id` ni la columna de token de Mercado Pago en perfiles.
 
 **Estado:** vigente. La versión desplegada documentada es la v27, incompatible con el código local endurecido.
 
-### D-004 — Fase 2E aplicada; Fase 2F no aplicar sin cerrar bloqueantes, respaldo y autorización
+### D-004 — Fase 2E aplicada; Fase 2F no aplicar sin respaldo, revalidación pre-aplicación y autorización
 
-**Decisión:** Fase 2E está aplicada en producción; no reaplicarla. Mantener como requisito una verificación de solo lectura de los privilegios efectivos. Fase 2F está versionada y pusheada, pero no aplicada; no aplicarla sin cerrar los bloqueantes 2F-a/2F-b, respaldo, ventana y autorización.
+**Decisión:** Fase 2E está aplicada en producción; no reaplicarla. Mantener como requisito una verificación de solo lectura de los privilegios efectivos. Fase 2F tiene la elegibilidad versionada y pusheada, más hotfix y split de integridad `2F-2a`/`2F-2b` local/untracked; ninguna aplicación nueva está en producción. No aplicar Fase 2F sin respaldo, ventana, revalidación pre-aplicación de índice/datos/RLS y autorización registrada.
 
-**Razón:** Fase 2E fue aplicada con SHA autorizado/aplicado `2f0418020ca44d59402f801d8e59a761a853f02937ee7e3d3aaf88b0b9923d2d`, versión remota `20261124183450` y reconciliación en Git mediante el commit `8f79b20`. Fase 2F no se probó contra una copia real de producción y mantiene bloqueantes de evidencia canónica.
+**Razón:** Fase 2E fue aplicada con SHA autorizado/aplicado `2f0418020ca44d59402f801d8e59a761a853f02937ee7e3d3aaf88b0b9923d2d`, versión remota `20261124183450` y reconciliación en Git mediante el commit `8f79b20`. Fase 2F no se probó contra una copia real de producción. El hotfix y el split 2F-2a/2F-2b quedaron cerrados en pruebas locales; el Modelo A fue aprobado en D-011.
 
-**Estado:** Fase 2E aplicada; verificación de privilegios efectivos pendiente. Fase 2F versionada y pusheada, no aplicada; bloqueantes 2F-a/2F-b abiertos.
+**Estado:** Fase 2E aplicada; verificación de privilegios efectivos pendiente. Fase 2F no aplicada; hotfix y 2F-2a/2F-2b locales y probados. Preflight de solo lectura en producción completado (§5.7); revalidación pre-aplicación de índice y datos legacy y aplicación pendientes.
 
 ### D-005 — No habilitar payouts automáticos ni manuales sin evidencia canónica
 
 **Decisión:** ningún pago histórico se vuelve elegible por el solo hecho de aplicar la migración. No hacer backfill sin evidencia de Mercado Pago y aprobación separada.
 
-**Razón:** la migración Fase 2F es aditiva y no hace backfill; todas las filas históricas quedan `payout_eligible=false`.
+**Razón:** las migraciones Fase 2F son aditivas y no hacen backfill; todas las filas históricas quedan `payout_eligible=false`.
 
 **Estado:** vigente.
 
@@ -111,7 +111,7 @@ Regla: una migración versionada no es una migración aplicada. Un test local no
 
 **Decisión:** describir el estado legacy como **inventariado y parcialmente contenido**, nunca como “aislado”.
 
-**Razón:** Fase 2E inventarió y propuso, pero no modificó componentes legacy ni bloqueó flujos en producción. Fase 2F no modifica legacy; solo agrega controles de elegibilidad en base de datos.
+**Razón:** Fase 2E inventarió y propuso, pero no modificó componentes legacy ni bloqueó flujos en producción. Fase 2F no modifica legacy; solo agrega controles de elegibilidad e integridad en base de datos.
 
 **Estado:** vigente.
 
@@ -138,6 +138,34 @@ Regla: una migración versionada no es una migración aplicada. Un test local no
 **Razón:** el registro debe poder circular internamente sin convertirse en una nueva exposición.
 
 **Estado:** vigente.
+
+### D-011 — Aprobar Modelo A para la integridad de Fase 2F
+
+**Decisión:** el compromiso de `service_role` **no** forma parte del modelo de amenaza que Fase 2F debe resistir. `service_role` es una credencial privilegiada del backend con capacidad de omitir RLS; si un atacante la obtiene y ejecuta operaciones arbitrarias, ya comprometió infraestructura confiable. No se implementan Modelo B ni B-lite en esta fase.
+
+**Alcance resistido por Fase 2F:**
+
+| Amenaza | ¿Fase 2F la resiste? |
+|---|---|
+| Cliente anónimo intenta fabricar pagos | Sí |
+| Usuario autenticado intenta alterar eventos financieros | Sí |
+| Inserción directa no autorizada de eventos `success` | Sí |
+| Proceso ordinario modifica pagos sin evidencia canónica | Sí |
+| Duplicación y concurrencia de webhooks | Sí |
+| Compromiso de `service_role` | **No** — riesgo residual aceptado |
+| Compromiso de credenciales admin o del propietario de la BD | **No** — fuera de alcance |
+
+**Condiciones de cierre:**
+
+- `record_webhook_payment_event()` es una operación privilegiada; `service_role` puede invocarla directamente y puede fabricar evidencia canónica.
+- Ninguna afirmación debe sugerir que PostgreSQL demuestra criptográficamente el origen Mercado Pago.
+- La autenticidad del webhook se verifica en el backend mediante HMAC `x-signature` fail-closed y consulta/validación con Mercado Pago; Phase 2F no reemplaza esa verificación.
+- Se mantienen las protecciones contra clientes, inserciones directas, duplicados, concurrencia e inmutabilidad de evidencia canónica.
+- El compromiso de `service_role` queda registrado como riesgo residual explícito (R-15).
+
+**Razón:** una segunda credencial o un HMAC interno no resuelven el compromiso completo del backend si ambas credenciales terminan expuestas en el mismo entorno. El costo de Modelo B no reduce el riesgo dentro del modelo de amenaza declarado.
+
+**Estado:** aprobado por Founder. No autoriza aplicar migraciones en producción ni desplegar el Edge; esos son pasos operativos separados.
 
 ---
 
@@ -231,54 +259,102 @@ Riesgos residuales:
 
 **Decisión asociada:** D-004, D-006, D-007.
 
-### 5.7 Fase 2F — Elegibilidad de payout y aislamiento legacy
+### 5.7 Fase 2F — Elegibilidad, integridad y aislamiento legacy
 
-**Estado:** migración **versionada y pusheada**, **no aplicada en producción**; tests de elegibilidad e integridad **136/136**; **no habilitada para producción**. El cron permanece suspendido y el Edge endurecido no se ha desplegado.
+**Estado:** elegibilidad **versionada y pusheada**; hotfix de privilegios y split de integridad `2F-2a`/`2F-2b` **local/untracked**, sin commit ni push; ninguna aplicación nueva en producción. Preflight productivo de solo lectura: PostgreSQL 17.4.1, Phase 2E aplicada y Phase 2F ausente. Pruebas locales: suite Phase 2F **70/70** en 7 archivos (PGlite, PostgreSQL 17 local, elegibilidad, handler/payout y RPC). El cron permanece suspendido y el Edge endurecido no se ha desplegado. **No habilitada para producción.**
 
-Migración: `supabase/migrations/20261125120000_phase2f_payout_eligibility.sql`  
-Commit: `91926b5`
+Migraciones:
 
-Efecto:
+- `supabase/migrations/20261125100000_phase2f_payment_events_privilege_hotfix.sql` — local/untracked; SHA `4e70ad8af53228fdde3c3611f52a79e2294627798ace646737423e19bbe66af5`.
+- `supabase/migrations/20261125120000_phase2f_payout_eligibility.sql` — commit `91926b5`; SHA `36ad7eb1c50435e1186390734dee3639abf503ac6dbfcd2ef73f764a61038103`.
+- `supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql` — local/untracked; SHA `9c60b6bb13d11c0e48b2f9e92e4e92d1937136267ec1cdd169efeee2a9a39adc`.
+- `supabase/migrations/20261128120000_phase2f_integrity_enforcement.sql` — local/untracked; SHA `bf6bc7c36f2c7fb2982a1916b8f88a917aad306c21c193cdf0590284915a2f30`.
+- El archivo monolítico `20261127120000_phase2f_integrity_hardening.sql` fue reemplazado por el split; no aplicar.
+
+Preflight productivo (solo lectura):
+
+- PostgreSQL 17.4.1; Phase 2F no aplicada; Phase 2E aplicada (`20261124183450`).
+- 102 `payment_events`: 5 `success` (4 webhook, 1 migration); 5 `payments` (4 `pending/CLP`, 1 `succeeded/USD`); 0 `succeeded/CLP`; 0 `processing/completed`; 0 elegibles; todos `payment_gateway_id` nulos; eventos `success` huérfanos; sin backfill.
+- Índice `payment_events_success_payment_once` válido y coincidente; sin duplicados ni `success` con `payment_id` nulo/vacío.
+- `payment_events` permite INSERT autenticado por policy permisiva y grants de escritura; el hotfix cierra esa vía.
+- `payments` tiene grants amplios, incluido `TRUNCATE`; el hotfix revoca solo `TRUNCATE`.
+- Los dashboards admin leen `payment_events` como `authenticated`: `FunnelDashboard.tsx:155`, `analytics.tsx:208`. La policy `Enable select for admins v2` usa `profiles.user_id`; `Admins can view all payment events` usa `profiles.id` y queda como deuda. `2F-2b` conserva SELECT `authenticated`.
+
+**Estados de preflight:** el preflight de solo lectura en producción está **completado** (§5.7): PostgreSQL 17.4.1, índice de idempotencia real, conteos de eventos y pagos legacy, y hallazgos de privilegios y compatibilidad. La revalidación pre-aplicación de índice y datos legacy está **pendiente**: confirmar que siguen en las condiciones verificadas, revalidar antes de aplicar migraciones y obtener autorización específica para la intervención productiva.
+
+Efecto del hotfix:
+
+- `payment_events`: revoca ALL a `PUBLIC`, `anon` y `authenticated`; re-otorga SELECT a `authenticated` solo si RLS está habilitada y existe una policy admin basada en `profiles.user_id` y `auth.uid()`. Si no puede probarlo, la migración aborta.
+- `payments`: revoca `TRUNCATE` a `PUBLIC`, `anon` y `authenticated`; no cambia otros grants ni RLS.
+- `service_role` conserva las escrituras requeridas por el webhook legacy hasta `2F-2b`.
+- No crea policies, no modifica datos y no aplica enforcement.
+
+Efecto de elegibilidad:
 
 - agrega `confirmed_at`, `confirmation_source` y `payout_eligible` (default `false`, `NOT NULL`);
 - no hace backfill: todo histórico queda no elegible;
 - agrega un CHECK `NOT VALID` que exige, para `payout_eligible=true`: `status='succeeded'`, `confirmed_at`, `confirmation_source='mercadopago_webhook'`, `payment_gateway_id` no vacío, `currency='CLP'`, `lawyer_id`, `lawyer_amount>0` y `amount>0`;
-- agrega triggers para forzar pagos de clientes a `pending`, proteger campos financieros, canonicalizar el gateway desde metadata y reconciliar confirmaciones solo desde `payment_events.success` con `source=webhook` insertado por `service_role`;
+- agrega triggers para forzar pagos de clientes a `pending`, proteger campos financieros, canonicalizar el gateway desde metadata y reconciliar confirmaciones desde `payment_events.success` canónico;
 - bloquea `pending -> processing` si el pago no es elegible;
-- crea índice de cola de payouts elegibles;
-- no modifica webhooks, Edge Functions, cron, RLS ni datos históricos.
+- crea índice de cola de payouts elegibles.
 
-**No habilita producción.** Bloqueantes expresos:
+Efecto de integridad (split):
 
-- **2F-a — evento `success` de cliente antes del webhook:** un evento `success` insertado por un cliente puede ocupar el índice único antes del webhook. El webhook puede recibir un `23505` tratado como duplicado benigno, sin canonicalizar el evento existente ni completar la elegibilidad.
-- **2F-b — `service_role` sin evidencia canónica completa:** `service_role` puede establecer `payout_eligible=true` para un pago `succeeded` sin evidencia de `payment_event` canónico. La garantía estricta de evidencia verificable no está completamente impuesta.
+- `2F-2a` crea el RPC canónico, los helpers, `FOR UPDATE` en reconciliación y el índice único de idempotencia. No bloquea inserciones directas de `success`; es compatible con el webhook legacy.
+- `2F-2b` agrega el guard de `success`, la inmutabilidad, la evidencia canónica en `payments` y las revocaciones definitivas. Requiere que el backend ya use `record_webhook_payment_event(...)`.
+- `2F-2b` preserva SELECT para `authenticated`; sin ese grant se rompen los dashboards admin.
+- `record_webhook_payment_event(...)` es `SECURITY DEFINER`, con EXECUTE solo para `service_role`; inserta el evento canónico o promueve un evento legacy no canónico.
+- el RPC es idempotente por `payment_id`, devuelve el mismo evento y no reescribe evidencia canónica;
+- al recibir un duplicado canónico reconcilia pagos pendientes sin reescribir el evento;
+- `zz_protect_canonical_payment_events` bloquea UPDATE/DELETE de eventos `success`; solo permite la promoción interna del RPC;
+- el handler del webhook trata `23505` como benigno únicamente si ya existe un evento `success/completed` con `metadata.source='webhook'`; en caso contrario falla cerrado con 500 y no crea appointments ni envía emails;
+- no modifica Edge Functions, cron ni datos históricos. El cambio de `server.mjs` está en working tree, sin commit.
+
+**Modelo A aprobado (D-011):** `service_role` está dentro de la frontera de confianza. Puede invocar el RPC y fabricar evidencia canónica; eso es un riesgo residual aceptado, no una garantía de origen Mercado Pago. La autenticidad del webhook se verifica en el backend mediante HMAC `x-signature` fail-closed y consulta/validación con Mercado Pago.
+
+**Estado de bloqueantes:**
+
+- **Hotfix:** local, probado en PGlite y PostgreSQL 17. Cierra escrituras cliente en `payment_events`, conserva SELECT admin bajo RLS y revoca `TRUNCATE` en `payments`. Preflight de solo lectura completado (§5.7); pendiente revalidación pre-aplicación y autorización.
+- **2F-2a (compatibilidad):** local, probado. El RPC promueve eventos legacy, el handler falla cerrado si el `23505` no corresponde a evidencia canónica y el webhook legacy sigue funcionando. Preflight de solo lectura completado (§5.7); pendientes revalidación pre-aplicación y aplicación.
+- **2F-2b (enforcement):** local, probado. El bypass directo de `payout_eligible=true` sin evidencia canónica queda bloqueado por trigger; el INSERT directo de `success` queda bloqueado; SELECT admin se conserva. Requiere backend nuevo. La fabricación vía RPC como `service_role` queda aceptada por Modelo A y registrada como R-15.
+
+**No habilita producción.** Pendientes operativos: revalidación pre-aplicación de índice y datos legacy, respaldo, ventana, autorización específica, aplicación de migraciones y verificación posterior. Sin staging no se probó contra una copia real de producción.
 
 Riesgos residuales adicionales:
 
+- `service_role` comprometido puede invocar el RPC y fabricar evidencia canónica; aceptado fuera del modelo de amenaza de Phase 2F;
+- admin o propietario de la BD comprometidos quedan fuera de alcance;
+- Phase 2F no demuestra criptográficamente el origen Mercado Pago; depende de la verificación HMAC/API del backend;
 - sin staging: la migración y los triggers no se probaron contra una copia real de producción;
-- RLS de `payment_events` sigue permisiva; el trigger bloquea eventos falsos de confirmación, pero no corrige la deuda de auditoría/analytics;
-- webhook no modificado: si cambia `metadata.provider_payment_id` o `metadata.source`, la reconciliación deja de funcionar;
+- índice único productivo verificado: válido, con la definición esperada y sin duplicados; `CREATE UNIQUE INDEX IF NOT EXISTS` no reemplaza un índice homónimo con otra definición;
+- RLS de `payment_events` conserva SELECT para `authenticated`; el hotfix cierra escrituras cliente y `2F-2b` mantiene SELECT para dashboards admin. La policy `Admins can view all payment events` usa `profiles.id` y queda como deuda separada;
+- los dashboards admin (`FunnelDashboard.tsx:155`, `analytics.tsx:208`) dependen de SELECT `authenticated`; cualquier revocación total de SELECT es una regresión;
+- `payments` conserva grants amplios de INSERT/UPDATE/DELETE para clientes además de RLS; el hotfix solo retira `TRUNCATE`. Endurecer el resto es deuda separada;
+- PostgreSQL 17 local validado con Docker; sigue sin staging ni copia real de producción;
+- si cambia `metadata.provider_payment_id` o `metadata.source`, la reconciliación deja de funcionar;
 - pago preexistente por booking: el webhook no convierte a `succeeded` un pago ya existente para el mismo booking; el flujo canónico actual no crea el pago antes del webhook, pero es deuda a vigilar;
 - sin backfill: los históricos permanecen no elegibles; cualquier backfill requiere evidencia de Mercado Pago y aprobación separada;
-- roles privilegiados: `service_role` y admin pueden escribir; la seguridad depende del control de esas credenciales;
 - cron inactivo: el sistema no paga automáticamente mientras no se autorice.
 
-**Decisión asociada:** D-002, D-003, D-004, D-005.
+**Decisión asociada:** D-002, D-003, D-004, D-005, D-011.
 
 ---
 
 ## 6. Matriz de migraciones y SQL
 
 **Fase 2E:** aplicada en producción. SHA autorizado/aplicado `2f0418020ca44d59402f801d8e59a761a853f02937ee7e3d3aaf88b0b9923d2d`; versión remota `20261124183450`; reconciliada en Git mediante `8f79b20`.  
-**Fase 2F:** versionada y pusheada, no aplicada en producción.
+**Fase 2F:** elegibilidad versionada y pusheada; hotfix y split de integridad local/untracked; ninguna aplicación nueva en producción.
 
 | Elemento | Commit | SHA/registro remoto | Estado Git | Estado producción | Efecto | Decisión |
 |---|---|---|---|---|---|---|
 | `20261124183450_phase2e_rpc_privilege_hardening.sql` | `8f79b20` | `2f0418020ca44d59402f801d8e59a761a853f02937ee7e3d3aaf88b0b9923d2d` / `20261124183450` | Versionada y reconciliada | **Aplicada** | Revoca EXECUTE de RPC financieras; conserva `service_role` | D-004 |
-| `20261125120000_phase2f_payout_eligibility.sql` | `91926b5` | — | Versionada y pusheada | **No aplicada** | Elegibilidad de payout, triggers y guardia | D-003, D-004, D-005 |
+| `20261125100000_phase2f_payment_events_privilege_hotfix.sql` | — | `4e70ad8af53228fdde3c3611f52a79e2294627798ace646737423e19bbe66af5` | Local/untracked | **No aplicada** | Cierra escrituras cliente; conserva SELECT admin; revoca TRUNCATE en payments | D-004, D-011 |
+| `20261125120000_phase2f_payout_eligibility.sql` | `91926b5` | `36ad7eb1c50435e1186390734dee3639abf503ac6dbfcd2ef73f764a61038103` | Versionada y pusheada | **No aplicada** | Elegibilidad de payout, triggers y guardia | D-003, D-004, D-005 |
+| `20261127120000_phase2f_integrity_compatibility.sql` | — | `9c60b6bb13d11c0e48b2f9e92e4e92d1937136267ec1cdd169efeee2a9a39adc` | Local/untracked | **No aplicada** | RPC, helpers, FOR UPDATE e idempotencia; compatible con webhook legacy | D-004, D-011 |
+| `20261128120000_phase2f_integrity_enforcement.sql` | — | `bf6bc7c36f2c7fb2982a1916b8f88a917aad306c21c193cdf0590284915a2f30` | Local/untracked | **No aplicada** | Guard de success, inmutabilidad, evidencia canónica y revokes; preserva SELECT admin | D-004, D-011 |
 | `docs/security/sql/01`–`06` | — | — | Borradores untracked | No aplicados | Contención histórica | D-008 |
 
-**Regla operativa:** Fase 2E no se reaplica. Fase 2F no se aplica sin respaldo, ventana, cierre de bloqueantes, verificación posterior y autorización registrada.
+**Regla operativa:** Fase 2E no se reaplica. Fase 2F no se aplica sin respaldo, ventana, revalidación pre-aplicación de índice/datos/RLS, verificación posterior y autorización registrada. Orden obligatorio: hotfix → elegibilidad → `2F-2a` → backend con RPC → verificación del backend → `2F-2b`.
 
 ---
 
@@ -292,9 +368,10 @@ Riesgos residuales adicionales:
 | `reserve_pro_founder_slot(uuid,integer)` | Reserva cupos arbitrariamente | Solo `service_role` | Fase 2E aplicada; verificación de privilegios efectivos pendiente |
 | `reconcile_pro_founders()` | Recalcula Founders sin autorización | Solo `service_role` | Fase 2E aplicada; verificación de privilegios efectivos pendiente |
 | `get_company_metrics()` | Métricas comerciales | `authenticated` + `service_role`; deuda mover a admin-only | Fase 2E aplicada; `authenticated` conservado; verificación pendiente |
-| `zz_reconcile_payment_confirmation(uuid)` | Confirmación de pago | Solo `service_role` | Definida en Fase 2F; no aplicada |
+| `zz_reconcile_payment_confirmation(uuid)` | Confirmación de pago | Solo `service_role` | Definida en Fase 2F-2a; no aplicada |
+| `record_webhook_payment_event(text,numeric,uuid,uuid,jsonb)` | Inserta/promueve evidencia canónica; `service_role` puede fabricarla | Solo `service_role`; operación privilegiada | Definida en Fase 2F-2a; no aplicada; riesgo residual R-15 aceptado por D-011 |
 
-**Nota:** el servidor usa `service_role` para el flujo canónico. Fase 2E ya está aplicada; la verificación de solo lectura debe confirmar que el servidor conserva `service_role` y que los clientes no tienen EXECUTE.
+**Nota:** el servidor usa `service_role` para el flujo canónico. Fase 2E ya está aplicada; la verificación de solo lectura debe confirmar que el servidor conserva `service_role` y que los clientes no tienen EXECUTE. Bajo Modelo A, `record_webhook_payment_event()` no pretende probar criptográficamente el origen Mercado Pago; la autenticidad se verifica antes en el backend.
 
 ---
 
@@ -325,12 +402,12 @@ Riesgos residuales adicionales:
 | R-07 | `verify-payment` sin auth y con PII | P1 | Abierto | Exigir JWT/ownership y minimizar respuesta |
 | R-08 | OAuth con token en query string | P1 | Abierto | Entregar token por canal seguro |
 | R-09 | Edge de payout incompatible con esquema | P1 | Abierto | Migración Fase 2F, despliegue y verificación |
-| R-10 | Fase 2F no aplicada | P1 | Abierto | Cerrar bloqueantes 2F-a/2F-b; respaldo, ventana y autorización |
+| R-10 | Fase 2F no aplicada | P1 | Abierto | Respaldo, ventana, revalidación pre-aplicación de índice/datos, aplicación y autorización |
 | R-11 | Secreto embebido en comando de cron | P1 | Abierto | Rotar y recrear sin secreto en texto plano |
 | R-12 | Pago real histórico no conciliado | P1 | Abierto | Reconciliación Mercado Pago |
 | R-13 | Legacy sin aislamiento completo | P1 | Abierto | Ejecutar plan de aislamiento |
-| R-14 | **2F-a:** evento `success` de cliente puede ocupar el índice único antes del webhook; `23505` tratado como duplicado benigno sin canonicalizar ni completar elegibilidad | P0 | Abierto | Corregir canonicalización y flujo de duplicados antes de producción |
-| R-15 | **2F-b:** `service_role` puede marcar `payout_eligible=true` en un pago `succeeded` sin evidencia de `payment_event` canónico | P0 | Abierto | Imponer garantía estricta de evidencia verificable |
+| R-14 | **2F-2a:** evento `success` de cliente puede ocupar el índice único antes del webhook; `23505` tratado como duplicado benigno sin canonicalizar ni completar elegibilidad | P0 | **Mitigado en pruebas locales; no aplicado** | Hotfix cierra escrituras cliente; promoción legacy en RPC + handler fail-closed; aplicar y verificar en producción |
+| R-15 | **2F-2b / Modelo A:** `service_role` puede invocar el RPC privilegiado y fabricar evidencia canónica; el bypass directo de `payout_eligible` sin evidencia queda bloqueado | P1 | **Aceptado — fuera de alcance** | D-011: `service_role` es frontera de confianza; documentar y monitorear; SELECT admin conservado |
 
 ---
 
@@ -339,8 +416,10 @@ Riesgos residuales adicionales:
 | Acción | Autorizador | Estado |
 |---|---|---|
 | Verificar privilegios efectivos de Fase 2E (solo lectura) | Founder + ops | Pendiente |
-| Cerrar bloqueantes 2F-a/2F-b | Founder + ops | Pendiente |
-| Aplicar migración Fase 2F | Founder + ops | Pendiente |
+| Aprobar Modelo A y cerrar hotfix + 2F-2a/2F-2b en pruebas locales | Founder | **Aprobado** (D-011); aplicación pendiente |
+| Commit/push de la migración de integridad y cambios de webhook | Founder + ops | Pendiente |
+| Revalidación pre-aplicación de índice/datos legacy (preflight de solo lectura completado en §5.7) | Founder + DB | Pendiente |
+| Aplicar migraciones Fase 2F | Founder + ops | Pendiente |
 | Desplegar Edge de payouts endurecido | Founder + ops | Pendiente |
 | Reactivar cron de payouts | Founder | Pendiente |
 | Bloquear endpoints legacy | Founder + ops | Pendiente |
@@ -354,7 +433,7 @@ Riesgos residuales adicionales:
 Para pasar de “NO APTO” a un estado operativo controlado:
 
 1. Fase 2E aplicada; verificación de solo lectura de privilegios efectivos completada: clientes sin EXECUTE en RPC financieras.
-2. Bloqueantes 2F-a/2F-b cerrados; Fase 2F aplicada y verificada: columnas, constraint, triggers e índice presentes; cola elegible en 0; históricos no elegibles.
+2. Modelo A aprobado; hotfix y 2F-2a/2F-2b probados localmente; Fase 2F aplicada y verificada en el orden hotfix → elegibilidad → 2F-2a → backend → verificación del backend → 2F-2b: columnas, constraints, triggers, índice y ACL presentes; SELECT admin conservado; cola elegible en 0; históricos no elegibles; revalidación pre-aplicación de índice/datos/RLS completada.
 3. Edge de payouts desplegado solo después de la migración y con prueba controlada.
 4. Cron reactivado solo con aprobación explícita y monitoreo.
 5. Legacy inventariado, migrado y bloqueado sin romper el flujo canónico.
@@ -368,9 +447,10 @@ Para pasar de “NO APTO” a un estado operativo controlado:
 
 ## 12. Limitaciones de este registro
 
-- No hubo acceso a producción ni staging durante la consolidación.
-- No se ejecutaron tests ni SQL.
+- No hubo acceso de escritura a producción ni acceso a staging durante la consolidación; el único acceso productivo fue el preflight de solo lectura documentado en §5.7.
+- Se ejecutaron pruebas locales con PGlite y PostgreSQL 17 local (`postgres:17-alpine`); no sustituyen producción.
 - No se verificó el estado remoto de migraciones, cron, Edge Functions ni secretos.
+- Las migraciones de integridad `2F-2a`/`2F-2b`, el hotfix y los cambios de webhook están sin commit/push; la migración de elegibilidad está versionada y pusheada.
 - Los documentos fuente son históricos y pueden contener afirmaciones superadas.
 - No se incluyó evidencia cruda, PII, secretos ni identificadores financieros.
 
@@ -402,7 +482,10 @@ Para pasar de “NO APTO” a un estado operativo controlado:
 - `docs/security/PHASE_2E_LEGACY_ISOLATION.md`
 - `docs/security/PHASE_2F_PAYOUT_ELIGIBILITY.md`
 - `supabase/migrations/20261124183450_phase2e_rpc_privilege_hardening.sql`
+- `supabase/migrations/20261125100000_phase2f_payment_events_privilege_hotfix.sql`
 - `supabase/migrations/20261125120000_phase2f_payout_eligibility.sql`
+- `supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql`
+- `supabase/migrations/20261128120000_phase2f_integrity_enforcement.sql`
 
 ---
 
