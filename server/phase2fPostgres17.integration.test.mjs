@@ -13,6 +13,7 @@ const hotfix = read('supabase/migrations/20261125100000_phase2f_payment_events_p
 const eligibility = read('supabase/migrations/20261125120000_phase2f_payout_eligibility.sql');
 const compatibility = read('supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql');
 const enforcement = read('supabase/migrations/20261128120000_phase2f_integrity_enforcement.sql');
+const remediation = read('supabase/migrations/20261204120000_phase2f_production_acl_reconciliation.sql');
 const basePayments = read('supabase/migrations/20240927020000_create_payments_tables.sql')
   .match(/CREATE TABLE[\s\S]*?\n\);/)[0]
   .replaceAll('uuid_generate_v4()', 'gen_random_uuid()');
@@ -165,6 +166,49 @@ async function payment(client) {
 
 async function eventCount(client) {
   return (await client.query('SELECT count(*)::int AS n FROM public.payment_events')).rows[0].n;
+}
+
+async function tableAcl(client) {
+  return (await client.query(`
+    SELECT COALESCE(grantee.rolname, 'PUBLIC') AS grantee, acl.privilege_type
+    FROM pg_class c
+    CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) acl
+    LEFT JOIN pg_roles grantee ON grantee.oid = acl.grantee
+    WHERE c.oid = 'public.payment_events'::regclass
+      AND acl.grantee <> c.relowner
+    ORDER BY grantee, acl.privilege_type
+  `)).rows;
+}
+
+async function policies(client) {
+  return (await client.query(`
+    SELECT polname, polcmd, polpermissive, pg_get_expr(polqual, polrelid) AS qual
+    FROM pg_policy
+    WHERE polrelid = 'public.payment_events'::regclass
+    ORDER BY polname
+  `)).rows;
+}
+
+async function appointmentForeignKey(client) {
+  return (await client.query(`
+    SELECT con.conname, con.confrelid::regclass::text AS target,
+           pg_get_constraintdef(con.oid) AS definition
+    FROM pg_constraint con
+    JOIN pg_attribute a
+      ON a.attrelid = con.conrelid
+     AND a.attnum = ANY (con.conkey)
+    WHERE con.conrelid = 'public.payment_events'::regclass
+      AND con.contype = 'f'
+      AND a.attname = 'appointment_id'
+  `)).rows;
+}
+
+async function applyPhase2f(client) {
+  await client.query(policy);
+  await client.query(hotfix);
+  await client.query(eligibility);
+  await client.query(compatibility);
+  await client.query(enforcement);
 }
 
 describe.skipIf(!dockerAvailable)('FASE 2F — PostgreSQL 17 local', { timeout: 120_000 }, () => {
@@ -327,5 +371,88 @@ describe.skipIf(!dockerAvailable)('FASE 2F — PostgreSQL 17 local', { timeout: 
     await expect(
       asRole(client, 'authenticated', () => client.query('TRUNCATE public.payments'))
     ).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('remediación: elimina la policy legacy, revoca REFERENCES/TRIGGER/MAINTAIN y conserva RPC/ACL', async () => {
+    const client = await createDatabase('phase2f_remediation');
+    await applyBaseSchema(client);
+    await applyPhase2f(client);
+
+    const beforeAcl = await tableAcl(client);
+    expect(beforeAcl).toEqual(expect.arrayContaining([
+      { grantee: 'authenticated', privilege_type: 'SELECT' },
+      { grantee: 'service_role', privilege_type: 'INSERT' },
+      { grantee: 'service_role', privilege_type: 'REFERENCES' },
+      { grantee: 'service_role', privilege_type: 'TRIGGER' },
+      { grantee: 'service_role', privilege_type: 'MAINTAIN' },
+    ]));
+
+    const beforePolicies = await policies(client);
+    expect(
+      beforePolicies.find((row) => row.polname === 'Users can view their own payment events')
+    ).toMatchObject({ polcmd: 'r' });
+
+    await client.query(remediation);
+
+    expect(await tableAcl(client)).toEqual([
+      { grantee: 'authenticated', privilege_type: 'SELECT' },
+      { grantee: 'service_role', privilege_type: 'INSERT' },
+      { grantee: 'service_role', privilege_type: 'SELECT' },
+    ]);
+
+    const afterPolicies = await policies(client);
+    expect(
+      afterPolicies.some((row) => row.polname === 'Users can view their own payment events')
+    ).toBe(false);
+    expect(
+      afterPolicies.some((row) => row.polname === 'payment_events_admin_select')
+    ).toBe(true);
+
+    await client.query(remediation);
+    expect(await tableAcl(client)).toEqual([
+      { grantee: 'authenticated', privilege_type: 'SELECT' },
+      { grantee: 'service_role', privilege_type: 'INSERT' },
+      { grantee: 'service_role', privilege_type: 'SELECT' },
+    ]);
+
+    await insertPayment(client, 'mp_remediation_pg17');
+    await asRole(client, 'service_role', () =>
+      client.query("SELECT public.record_webhook_payment_event('mp_remediation_pg17', 50000, NULL, NULL, '{}'::jsonb)")
+    );
+
+    expect(await eventCount(client)).toBe(1);
+    await expect(payment(client)).resolves.toMatchObject({
+      payout_eligible: true,
+      confirmation_source: 'mercadopago_webhook',
+      payment_gateway_id: 'mp_remediation_pg17',
+    });
+  });
+
+  it('remediación: detecta la FK appointment_id y no la elimina', async () => {
+    const client = await createDatabase('phase2f_remediation_fk');
+    await applyBaseSchema(client);
+    await applyPhase2f(client);
+    await client.query(`
+      CREATE TABLE public.appointments (id uuid PRIMARY KEY);
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.appointments(id);
+    `);
+
+    const before = await appointmentForeignKey(client);
+    expect(before).toEqual([
+      {
+        conname: 'payment_events_appointment_id_fkey',
+        target: 'appointments',
+        definition: 'FOREIGN KEY (appointment_id) REFERENCES appointments(id)',
+      },
+    ]);
+
+    await client.query(remediation);
+
+    expect(await appointmentForeignKey(client)).toEqual(before);
+    await expect(client.query(bootstrap)).rejects.toThrow(
+      /appointment_id must not have a foreign key/
+    );
   });
 });
