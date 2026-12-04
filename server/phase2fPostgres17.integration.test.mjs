@@ -14,6 +14,7 @@ const eligibility = read('supabase/migrations/20261125120000_phase2f_payout_elig
 const compatibility = read('supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql');
 const enforcement = read('supabase/migrations/20261128120000_phase2f_integrity_enforcement.sql');
 const remediation = read('supabase/migrations/20261204120000_phase2f_production_acl_reconciliation.sql');
+const fkCompatibilityBootstrap = read('supabase/bootstrap/20261204130000_payment_events_fk_compatibility_bootstrap.sql');
 const basePayments = read('supabase/migrations/20240927020000_create_payments_tables.sql')
   .match(/CREATE TABLE[\s\S]*?\n\);/)[0]
   .replaceAll('uuid_generate_v4()', 'gen_random_uuid()');
@@ -193,6 +194,21 @@ async function appointmentForeignKey(client) {
   return (await client.query(`
     SELECT con.conname, con.confrelid::regclass::text AS target,
            pg_get_constraintdef(con.oid) AS definition
+    FROM pg_constraint con
+    JOIN pg_attribute a
+      ON a.attrelid = con.conrelid
+     AND a.attnum = ANY (con.conkey)
+    WHERE con.conrelid = 'public.payment_events'::regclass
+      AND con.contype = 'f'
+      AND a.attname = 'appointment_id'
+  `)).rows;
+}
+
+async function appointmentForeignKeyDetails(client) {
+  return (await client.query(`
+    SELECT con.conname, con.confrelid::regclass::text AS target,
+           pg_get_constraintdef(con.oid) AS definition,
+           con.convalidated, con.confdeltype, con.confupdtype, con.confmatchtype
     FROM pg_constraint con
     JOIN pg_attribute a
       ON a.attrelid = con.conrelid
@@ -454,5 +470,165 @@ describe.skipIf(!dockerAvailable)('FASE 2F — PostgreSQL 17 local', { timeout: 
     await expect(client.query(bootstrap)).rejects.toThrow(
       /appointment_id must not have a foreign key/
     );
+  });
+
+  it('bootstrap FK compatible: esquema sin FK sigue funcionando e idempotente', async () => {
+    const client = await createDatabase('phase2f_fk_compat_no_fk');
+    await applyBaseSchema(client);
+
+    expect(await appointmentForeignKeyDetails(client)).toEqual([]);
+    await client.query(fkCompatibilityBootstrap);
+    await client.query(fkCompatibilityBootstrap);
+    expect(await appointmentForeignKeyDetails(client)).toEqual([]);
+  });
+
+  it('bootstrap FK compatible: tolera una FK válida y no la altera', async () => {
+    const client = await createDatabase('phase2f_fk_compat_valid');
+    await applyBaseSchema(client);
+    await client.query(`
+      CREATE TABLE public.appointments (id uuid PRIMARY KEY);
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.appointments(id);
+    `);
+
+    const before = await appointmentForeignKeyDetails(client);
+    expect(before).toEqual([
+      {
+        conname: 'payment_events_appointment_id_fkey',
+        target: 'appointments',
+        definition: 'FOREIGN KEY (appointment_id) REFERENCES appointments(id)',
+        convalidated: true,
+        confdeltype: 'a',
+        confupdtype: 'a',
+        confmatchtype: 's',
+      },
+    ]);
+
+    const shape = await client.query(`
+      SELECT source.data_type AS source_type,
+             source.is_nullable AS source_nullable,
+             target.data_type AS target_type
+      FROM information_schema.columns source
+      JOIN information_schema.columns target
+        ON target.table_schema = 'public'
+       AND target.table_name = 'appointments'
+       AND target.column_name = 'id'
+      WHERE source.table_schema = 'public'
+        AND source.table_name = 'payment_events'
+        AND source.column_name = 'appointment_id'
+    `);
+    expect(shape.rows[0]).toEqual({
+      source_type: 'uuid',
+      source_nullable: 'YES',
+      target_type: 'uuid',
+    });
+
+    await client.query(fkCompatibilityBootstrap);
+    await client.query(fkCompatibilityBootstrap);
+
+    expect(await appointmentForeignKeyDetails(client)).toEqual(before);
+  });
+
+  it('bootstrap FK compatible: rechaza una FK hacia otra tabla sin eliminarla', async () => {
+    const client = await createDatabase('phase2f_fk_compat_bad_target');
+    await applyBaseSchema(client);
+    await client.query(`
+      CREATE TABLE public.other_appointments (id uuid PRIMARY KEY);
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.other_appointments(id);
+    `);
+
+    await expect(client.query(fkCompatibilityBootstrap)).rejects.toThrow(
+      /must reference public\.appointments\(id\)/
+    );
+
+    await client.query('ROLLBACK');
+    expect((await appointmentForeignKeyDetails(client))[0]).toMatchObject({
+      conname: 'payment_events_appointment_id_fkey',
+      target: 'other_appointments',
+    });
+  });
+
+  it('bootstrap FK compatible: rechaza una FK a appointments(external_id) sin eliminarla', async () => {
+    const client = await createDatabase('phase2f_fk_compat_bad_column');
+    await applyBaseSchema(client);
+    await client.query(`
+      CREATE TABLE public.appointments (
+        id uuid PRIMARY KEY,
+        external_id uuid NOT NULL UNIQUE
+      );
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.appointments(external_id);
+    `);
+
+    await expect(client.query(fkCompatibilityBootstrap)).rejects.toThrow(
+      /must reference public\.appointments\(id\) of type uuid/
+    );
+
+    await client.query('ROLLBACK');
+    expect((await appointmentForeignKeyDetails(client))[0]).toMatchObject({
+      conname: 'payment_events_appointment_id_fkey',
+      target: 'appointments',
+    });
+  });
+
+  it('bootstrap FK compatible: rechaza una FK NOT VALID sin eliminarla', async () => {
+    const client = await createDatabase('phase2f_fk_compat_not_valid');
+    await applyBaseSchema(client);
+    await client.query(`
+      CREATE TABLE public.appointments (id uuid PRIMARY KEY);
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.appointments(id)
+        NOT VALID;
+    `);
+
+    await expect(client.query(fkCompatibilityBootstrap)).rejects.toThrow(
+      /must be validated/
+    );
+
+    await client.query('ROLLBACK');
+    expect((await appointmentForeignKeyDetails(client))[0]).toMatchObject({
+      conname: 'payment_events_appointment_id_fkey',
+      convalidated: false,
+    });
+  });
+
+  it('bootstrap FK compatible: preserva la integridad referencial', async () => {
+    const client = await createDatabase('phase2f_fk_compat_integrity');
+    await applyBaseSchema(client);
+    await client.query(`
+      CREATE TABLE public.appointments (id uuid PRIMARY KEY);
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.appointments(id);
+    `);
+    await client.query(fkCompatibilityBootstrap);
+
+    const appointment = '00000000-0000-4000-a000-000000000401';
+    const missing = '00000000-0000-4000-a000-000000000499';
+    await client.query('INSERT INTO public.appointments (id) VALUES ($1)', [appointment]);
+
+    await expect(
+      client.query(
+        `INSERT INTO public.payment_events (event_type, appointment_id, status)
+         VALUES ('started', $1, 'pending')`,
+        [missing]
+      )
+    ).rejects.toMatchObject({ code: '23503' });
+
+    await client.query(
+      `INSERT INTO public.payment_events (event_type, appointment_id, status)
+       VALUES ('started', $1, 'pending')`,
+      [appointment]
+    );
+    expect(await eventCount(client)).toBe(1);
+
+    await expect(
+      client.query('DELETE FROM public.appointments WHERE id = $1', [appointment])
+    ).rejects.toMatchObject({ code: '23503' });
   });
 });
