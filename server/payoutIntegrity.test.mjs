@@ -15,6 +15,7 @@ const source = read('supabase/functions/process-weekly-payouts/index.ts');
 const eligibilityMigration = read('supabase/migrations/20261125120000_phase2f_payout_eligibility.sql');
 const claimMigration = read('supabase/migrations/20261130120000_payout_claim_transactional.sql');
 const recoveryMigration = read('supabase/migrations/20261201120000_payout_claim_recovery_exclusivity.sql');
+const gatewayMigration = read('supabase/migrations/20261202120000_payout_gateway_uniqueness_and_immutability.sql');
 const guardSql = eligibilityMigration.match(/ALTER TABLE public\.payments\s+ADD CONSTRAINT payments_payout_eligible_guard[\s\S]*?NOT VALID;/)?.[0];
 if (!guardSql) throw new Error('Phase 2F payout eligibility guard SQL not found');
 const ast = ts.createSourceFile('edge.ts', source, ts.ScriptTarget.Latest, true);
@@ -62,6 +63,7 @@ beforeAll(async () => {
   await pg.exec(eligibilityMigration);
   await pg.exec(claimMigration);
   await pg.exec(recoveryMigration);
+  await pg.exec(gatewayMigration);
   // Account fixture follows the existing save-account contract; not a production schema assertion.
   await pg.exec('CREATE TABLE mercadopago_accounts(user_id uuid primary key, mercadopago_user_id text, access_token text);');
   await pg.query('INSERT INTO auth.users VALUES ($1), ($2)', [A, B]);
@@ -985,5 +987,142 @@ describe('Actual Edge payouts + versioned PostgreSQL payment/log schema', () => 
     expect(s.logs.join('\n')).not.toContain(sensitive);
     expect(s.logs.join('\n')).toContain('UNEXPECTED_ERROR');
     expect(s.provider).not.toHaveBeenCalled();
+  });
+});
+
+describe('Payouts v3.1 external identity uniqueness and claim immutability', () => {
+  const insertPayment = async (id, gatewayId, overrides = {}) => {
+    const row = {
+      id,
+      user_id: A,
+      lawyer_id: A,
+      amount: 50000,
+      platform_fee: 10000,
+      lawyer_amount: 40000,
+      status: 'succeeded',
+      currency: 'CLP',
+      created_at: '2020-01-01',
+      confirmed_at: '2020-01-01',
+      confirmation_source: 'mercadopago_webhook',
+      payout_eligible: true,
+      payment_gateway_id: gatewayId,
+      ...overrides,
+    };
+    await pg.query(
+      `INSERT INTO payments (
+        id,user_id,lawyer_id,amount,platform_fee,lawyer_amount,status,currency,
+        created_at,confirmed_at,confirmation_source,payout_eligible,payment_gateway_id
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [row.id,row.user_id,row.lawyer_id,row.amount,row.platform_fee,row.lawyer_amount,
+       row.status,row.currency,row.created_at,row.confirmed_at,row.confirmation_source,
+       row.payout_eligible,row.payment_gateway_id],
+    );
+  };
+
+  it('rejects a second non-empty payment_gateway_id including whitespace variants', async () => {
+    await expect(insertPayment(crypto.randomUUID(), 'mp_payment_1'))
+      .rejects.toThrow(/duplicate key|unique/i);
+    await expect(insertPayment(crypto.randomUUID(), '  mp_payment_1  '))
+      .rejects.toThrow(/duplicate key|unique/i);
+    await expect(insertPayment(crypto.randomUUID(), 'mp_payment_1x')).resolves.toBeUndefined();
+  });
+
+  it('allows multiple null and blank gateway ids for legacy rows', async () => {
+    await insertPayment(crypto.randomUUID(), null, { payout_eligible: false });
+    await insertPayment(crypto.randomUUID(), null, { payout_eligible: false });
+    await insertPayment(crypto.randomUUID(), '   ', { payout_eligible: false });
+    await insertPayment(crypto.randomUUID(), '', { payout_eligible: false });
+    expect((await pg.query('SELECT count(*)::int AS count FROM payments')).rows[0].count).toBe(6);
+  });
+
+  it('v4 migration fails closed on a historical gateway duplicate and preserves history', async () => {
+    const duplicatePreflight = gatewayMigration.match(/DO \$\$[\s\S]*?PAYMENT_GATEWAY_ID_DUPLICATE[\s\S]*?\$\$;/)?.[0];
+    if (!duplicatePreflight) throw new Error('v4 duplicate preflight not found');
+    await pg.exec('DROP INDEX IF EXISTS public.payments_payment_gateway_id_unique');
+    const duplicateId = crypto.randomUUID();
+    try {
+      await insertPayment(duplicateId, 'mp_payment_1');
+      await expect(pg.exec(duplicatePreflight)).rejects.toThrow(/PAYMENT_GATEWAY_ID_DUPLICATE/);
+      expect((await pg.query(
+        'SELECT count(*)::int AS count FROM payments WHERE btrim(payment_gateway_id)=$1',
+        ['mp_payment_1'],
+      )).rows[0].count).toBe(2);
+    } finally {
+      await pg.query('DELETE FROM payments WHERE id=$1', [duplicateId]);
+      await pg.exec(gatewayMigration);
+    }
+  });
+
+  it('v4 migration fails closed when the expected index name has a weaker definition', async () => {
+    await pg.exec('DROP INDEX IF EXISTS public.payments_payment_gateway_id_unique');
+    await pg.exec('CREATE INDEX payments_payment_gateway_id_unique ON public.payments (payment_gateway_id)');
+    try {
+      await expect(pg.exec(gatewayMigration)).rejects.toThrow(/PAYMENTS_GATEWAY_UNIQUE_INDEX_INVALID/);
+    } finally {
+      await pg.exec('ROLLBACK').catch(() => {});
+      await pg.exec('DROP INDEX IF EXISTS public.payments_payment_gateway_id_unique');
+      await pg.exec(gatewayMigration);
+    }
+  });
+
+  it('bridge rows are append-only and cannot link a payment already owned by another claim', async () => {
+    const firstKey = await claimKey();
+    const firstExecution = crypto.randomUUID();
+    await claimRpc({ claimKey: firstKey, executionId: firstExecution });
+
+    await expect(pg.query('UPDATE payout_claim_payments SET payment_id=$1 WHERE payment_id=$2', [P2, P1]))
+      .rejects.toThrow(/PAYOUT_CLAIM_BRIDGE_UPDATE_FORBIDDEN/);
+    await expect(pg.query('DELETE FROM payout_claim_payments WHERE payment_id=$1', [P1]))
+      .rejects.toThrow(/PAYOUT_CLAIM_BRIDGE_DELETE_FORBIDDEN/);
+
+    const p3 = crypto.randomUUID();
+    await insertPayment(p3, 'mp_payment_3');
+    const thirdKey = await claimKey(A, 'CLP', [p3], [40000]);
+    await claimRpc({ claimKey: thirdKey, executionId: crypto.randomUUID(), paymentIds: [p3], amounts: [40000] });
+
+    await expect(pg.query(
+      'INSERT INTO payout_claim_payments (payout_claim_id,payment_id) VALUES ($1,$2)',
+      [firstExecution, p3],
+    )).rejects.toThrow(/PAYOUT_PAYMENT_ALREADY_LINKED/);
+  });
+
+  it('claim identity is immutable while lifecycle columns remain writable', async () => {
+    const key = await claimKey();
+    const executionId = crypto.randomUUID();
+    await claimRpc({ claimKey: key, executionId });
+
+    await expect(pg.query('UPDATE payout_claims SET total_amount=1 WHERE execution_id=$1', [executionId]))
+      .rejects.toThrow(/PAYOUT_CLAIM_IDENTITY_IMMUTABLE/);
+    await expect(pg.query('UPDATE payout_claims SET payment_ids=ARRAY[$1]::uuid[] WHERE execution_id=$2', [P1, executionId]))
+      .rejects.toThrow(/PAYOUT_CLAIM_IDENTITY_IMMUTABLE/);
+    await expect(pg.query('DELETE FROM payout_claims WHERE execution_id=$1', [executionId]))
+      .rejects.toThrow(/PAYOUT_CLAIM_DELETE_FORBIDDEN/);
+
+    await pg.query('UPDATE payout_claims SET provider_pending_at=now() WHERE execution_id=$1', [executionId]);
+    expect((await pg.query('SELECT provider_pending_at FROM payout_claims WHERE execution_id=$1', [executionId]))
+      .rows[0].provider_pending_at).not.toBeNull();
+  });
+
+  it('service_role can read and execute RPCs but cannot write claim tables directly', async () => {
+    await pg.exec('SET ROLE service_role');
+    try {
+      expect((await pg.query('SELECT count(*)::int AS count FROM payout_claims')).rows[0].count).toBe(0);
+      expect((await pg.query('SELECT count(*)::int AS count FROM payout_claim_payments')).rows[0].count).toBe(0);
+      await expect(pg.query('INSERT INTO payout_claims (execution_id) VALUES (gen_random_uuid())'))
+        .rejects.toThrow(/permission denied/);
+      await expect(pg.query("UPDATE payout_claims SET status='completed'"))
+        .rejects.toThrow(/permission denied/);
+      await expect(pg.query('DELETE FROM payout_claims'))
+        .rejects.toThrow(/permission denied/);
+      await expect(pg.query('INSERT INTO payout_claim_payments (payout_claim_id,payment_id) VALUES (gen_random_uuid(),gen_random_uuid())'))
+        .rejects.toThrow(/permission denied/);
+
+      const key = await claimKey();
+      const claimed = await claimRpc({ claimKey: key, executionId: crypto.randomUUID() });
+      expect(claimed.status).toBe('claimed');
+    } finally {
+      await pg.exec('RESET ROLE');
+    }
+    expect((await pg.query('SELECT status FROM payout_claims')).rows).toEqual([{ status: 'claimed' }]);
   });
 });
