@@ -2,11 +2,11 @@
 
 **Modo:** implementación local. No se aplicó nada en producción, no se desplegó ningún Edge Function, no se reactivó el cron y no se modificaron pagos ni datos históricos.
 
-> **Actualización 3 dic 2026 (D-013):** este documento describe la migración de elegibilidad. Desde `8db8e89` se integraron localmente, **sin commit ni push**, el handler `server.mjs`, el hotfix `20261125100000`, `2F-2a` `20261127120000`, `2F-2b` `20261128120000`, sus tests y esta documentación. En esta tarea se agregaron localmente el bootstrap operativo `supabase/bootstrap/20261125080000_payment_events_operational_bootstrap.sql`, la policy admin JWT `20261125090000_phase2f_payment_events_jwt_admin_policy.sql` y se enmendó el hotfix para autoridad JWT-only con validación exacta de policy (D-013). La suite obligatoria de 4 archivos pasó **32/32**; la suite histórica reportada de **70/70** en 7 archivos **no se reejecutó**. `payment_events` histórico sigue **DDL NOT RECOVERABLE** (D-012); el bootstrap D-013 no es DDL histórico, no se aplicó en producción y no desbloquea la instalación limpia. `2F-2b` preserva SELECT `authenticated` para no romper dashboards admin. El Modelo A y el estado consolidado están en `SECURITY_DECISION_RECORD.md` (D-011, D-012, D-013). El estado de producción no se verificó en esta tarea.
+> **Actualización 3 dic 2026 (D-013):** este documento describe la migración de elegibilidad. Desde el commit local `8db8e89` (no ancestro de `HEAD`) se integraron localmente el handler `server.mjs`, el hotfix `20261125100000`, `2F-2a` `20261127120000` y `2F-2b` `20261128120000`, sus tests y esta documentación; `2F-2a`/`2F-2b` fueron publicadas en `6590914` y modificadas localmente (btrim) en commits locales de este paquete, mientras el handler y el gateway están versionados en commits locales de este paquete. En esta tarea se agregaron localmente el bootstrap operativo `supabase/bootstrap/20261125080000_payment_events_operational_bootstrap.sql`, la policy admin JWT `20261125090000_phase2f_payment_events_jwt_admin_policy.sql` y se enmendó el hotfix para autoridad JWT-only con validación exacta de policy (D-013). Resultado local posterior: **149 PASS** (59 en 6 archivos Phase 2F/webhook/gateway/elegibilidad + 90 en payouts/integridad/concurrencia), incluido PostgreSQL 17; las cifras históricas 32/32 y 70/70 quedaron superadas. `payment_events` histórico sigue **DDL NOT RECOVERABLE** (D-012); el bootstrap D-013 no es DDL histórico, no se aplicó en producción y no desbloquea la instalación limpia. `2F-2b` preserva SELECT `authenticated` para no romper dashboards admin. El Modelo A y el estado consolidado están en `SECURITY_DECISION_RECORD.md` (D-011, D-012, D-013). El estado de producción no se verificó en esta tarea.
 
 ## 1. Objetivo
 
-Permitir que el Edge corregido `process-weekly-payouts` solo pueda transferir pagos con evidencia canónica completa, sin convertir pagos históricos en elegibles. La migración de elegibilidad no modifica el webhook; el endurecimiento del handler fue integrado localmente desde `8db8e89`, sin commit.
+Permitir que el Edge corregido `process-weekly-payouts` solo pueda transferir pagos con evidencia canónica completa, sin convertir pagos históricos en elegibles. La migración de elegibilidad no modifica el webhook; el endurecimiento del handler fue integrado localmente desde el commit local `8db8e89` (no ancestro de `HEAD`), en commits locales de este paquete.
 
 La migración cierra el gap detectado:
 
@@ -21,7 +21,7 @@ Sin un puente en base de datos, los pagos canónicos futuros no serían elegible
 
 - `supabase/bootstrap/20261125080000_payment_events_operational_bootstrap.sql` (bootstrap operativo local, D-013; no DDL histórico)
 - `supabase/migrations/20261125090000_phase2f_payment_events_jwt_admin_policy.sql` (policy admin JWT, D-013)
-- `supabase/migrations/20261125120000_phase2f_payout_eligibility.sql` (ya existente en la rama)
+- `supabase/migrations/20261125120000_phase2f_payout_eligibility.sql` (modificada localmente con btrim; en commits locales de este paquete)
 - `supabase/migrations/20261125100000_phase2f_payment_events_privilege_hotfix.sql` (enmendado para JWT-only)
 - `supabase/migrations/20261125110000_payments_payment_gateway_id.sql` (nueva migración local)
 - `supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql` (`2F-2a`)
@@ -35,7 +35,7 @@ Sin un puente en base de datos, los pagos canónicos futuros no serían elegible
 - `server/paymentGatewayMigration.test.mjs` (validación estática local)
 - `docs/security/PHASE_2F_PAYOUT_ELIGIBILITY.md`
 
-La migración de elegibilidad no modificó webhooks, Edge Functions, cron, RLS existente, servicio B1.1 ni datos de aplicación. El handler del webhook, el hotfix y las migraciones `2F-2a`/`2F-2b` fueron integrados localmente desde `8db8e89`, sin commit.
+La migración de elegibilidad no modificó webhooks, Edge Functions, cron, RLS existente, servicio B1.1 ni datos de aplicación. El handler del webhook, el hotfix y las migraciones `2F-2a`/`2F-2b` fueron integrados localmente desde el commit local `8db8e89` (no ancestro de `HEAD`); `2F-2a`/`2F-2b` fueron publicadas en `6590914` y modificadas localmente (btrim) en commits locales de este paquete; el handler está versionado en `be977ee`.
 
 ## 2.1 Hotfix y split de integridad
 
@@ -191,21 +191,13 @@ Después de aplicar la migración, sin backfill:
 
 ## 7. Tests
 
-Comando dirigido:
+Comando ejecutado:
 
 ```text
-npx vitest run server/phase2fIntegrity.test.mjs server/phase2fPrivilegeHotfix.test.mjs server/phase2fPostgres17.integration.test.mjs server/payoutEligibilityMigration.test.mjs server/paymentEventPersistence.test.mjs server/payoutIntegrity.test.mjs server/rpcPrivilegeHardening.test.mjs
+npx vitest run server/phase2fIntegrity.test.mjs server/phase2fPrivilegeHotfix.test.mjs server/phase2fPostgres17.integration.test.mjs server/payoutEligibilityMigration.test.mjs server/paymentEventPersistence.test.mjs server/paymentGatewayMigration.test.mjs server/payoutIntegrity.test.mjs server/payoutPostgresConcurrency.test.mjs
 ```
 
-Resultado histórico **reportado en `8db8e89`**: **7 archivos, 70/70 tests passed**. Incluye PGlite, PostgreSQL 17 local con `postgres:17-alpine`, matriz ACL, RLS admin, compatibilidad legacy, enforcement, idempotencia, handler y regresiones de payout. **No reejecutado en esta tarea.**
-
-En esta tarea se ejecutó el subconjunto obligatorio:
-
-```text
-npx vitest run server/phase2fPrivilegeHotfix.test.mjs server/phase2fIntegrity.test.mjs server/phase2fPostgres17.integration.test.mjs server/payoutEligibilityMigration.test.mjs
-```
-
-Resultado real: **4 archivos, 32/32 tests passed**, incluido PostgreSQL 17 local con Docker. No se reejecutó la suite histórica completa de 7 archivos ni la validación estática `server/paymentGatewayMigration.test.mjs` (2/2 en `8db8e89`).
+Resultado local: **8 archivos, 149/149 PASS**, incluido PostgreSQL 17 local con `postgres:17-alpine`. La cifra histórica de 70/70 en `8db8e89` quedó superada.
 
 Cobertura reportada:
 
@@ -332,7 +324,7 @@ No revertir columnas mientras el Edge desplegado las consulte. Primero revertir 
 - **Estado de producción no verificado:** este documento no consultó Supabase ni producción en esta tarea.
 - **Gateway remoto no verificado en esta tarea:** la migración local hace reproducible la columna desde cero, pero el tipo real, nulos, duplicados e índice de producción no se consultaron.
 - **Índice de idempotencia:** `IF NOT EXISTS` no corrige un índice homónimo con otra definición. Requiere preflight y reconciliación manual si difiere.
-- **Tests:** la suite histórica 70/70 y la validación estática 2/2 provienen de `8db8e89`; en esta tarea se reejecutó el subconjunto obligatorio de 4 archivos (**32/32**), no la suite completa.
+- **Tests:** la suite local posterior es **149 PASS** (59 + 90), incluido PostgreSQL 17; las cifras históricas 70/70 y 32/32 quedaron superadas.
 - **RLS de `payment_events`:** conserva SELECT para `authenticated`; el hotfix cierra escrituras cliente y `2F-2b` mantiene SELECT admin. D-013 reemplaza la autoridad legacy por una única policy JWT `security_platform_admin()` y rechaza policies SELECT/ALL con `profiles`; el estado real de producción no se verificó.
 - **Grants de `payments`:** siguen amplios para clientes además de RLS; el hotfix solo retira `TRUNCATE`. Endurecer el resto es deuda separada.
 - **Dashboards admin:** dependen de SELECT `authenticated` en `payment_events`; cualquier revocación total de SELECT es una regresión.
