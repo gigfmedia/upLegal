@@ -41,7 +41,7 @@ ALTER TABLE public.payments
       AND confirmed_at IS NOT NULL
       AND COALESCE(confirmation_source, '') = 'mercadopago_webhook'
       AND payment_gateway_id IS NOT NULL
-      AND COALESCE(trim(payment_gateway_id), '') <> ''
+      AND COALESCE(btrim(payment_gateway_id), '') <> ''
       AND COALESCE(currency, '') = 'CLP'
       AND lawyer_id IS NOT NULL
       AND COALESCE(lawyer_amount, 0) > 0
@@ -121,10 +121,12 @@ AS $function$
 BEGIN
   IF COALESCE(auth.role(), '') = 'service_role'
      OR public.security_platform_admin() THEN
-    IF COALESCE(trim(NEW.payment_gateway_id), '') = ''
+    NEW.payment_gateway_id := NULLIF(btrim(NEW.payment_gateway_id), '');
+
+    IF NEW.payment_gateway_id IS NULL
        AND COALESCE(NEW.metadata->>'provider', '') = 'mercadopago'
-       AND COALESCE(trim(NEW.metadata->>'provider_payment_id'), '') <> '' THEN
-      NEW.payment_gateway_id := trim(NEW.metadata->>'provider_payment_id');
+       AND COALESCE(btrim(NEW.metadata->>'provider_payment_id'), '') <> '' THEN
+      NEW.payment_gateway_id := btrim(NEW.metadata->>'provider_payment_id');
     END IF;
   END IF;
 
@@ -154,7 +156,7 @@ BEGIN
   SELECT e.created_at
     INTO v_event_at
   FROM public.payment_events e
-  JOIN public.payments p ON p.payment_gateway_id = e.payment_id
+  JOIN public.payments p ON btrim(p.payment_gateway_id) = btrim(e.payment_id)
   WHERE p.id = p_payment_id
     AND e.event_type = 'success'
     AND e.status = 'completed'
@@ -176,7 +178,7 @@ BEGIN
         AND COALESCE(p.lawyer_amount, 0) > 0
         AND COALESCE(p.amount, 0) > 0
         AND p.payment_gateway_id IS NOT NULL
-        AND COALESCE(trim(p.payment_gateway_id), '') <> ''
+        AND COALESCE(btrim(p.payment_gateway_id), '') <> ''
       )
   WHERE p.id = p_payment_id
     AND p.confirmed_at IS NULL;
@@ -219,7 +221,7 @@ BEGIN
   SELECT p.id
     INTO v_payment_id
   FROM public.payments p
-  WHERE p.payment_gateway_id = NEW.payment_id
+  WHERE btrim(p.payment_gateway_id) = btrim(NEW.payment_id)
   ORDER BY p.created_at
   LIMIT 1;
 

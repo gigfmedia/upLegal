@@ -37,7 +37,7 @@ ALTER TABLE public.payment_events
     OR (
       status = 'completed'
       AND payment_id IS NOT NULL
-      AND COALESCE(trim(payment_id), '') <> ''
+      AND COALESCE(btrim(payment_id), '') <> ''
       AND COALESCE(metadata->>'source', '') = 'webhook'
     )
   ) NOT VALID;
@@ -145,7 +145,7 @@ ALTER TABLE public.payments
       AND confirmed_at IS NOT NULL
       AND COALESCE(confirmation_source, '') = 'mercadopago_webhook'
       AND payment_gateway_id IS NOT NULL
-      AND COALESCE(trim(payment_gateway_id), '') <> ''
+      AND COALESCE(btrim(payment_gateway_id), '') <> ''
       AND COALESCE(currency, '') = 'CLP'
       AND lawyer_id IS NOT NULL
       AND COALESCE(lawyer_amount, 0) > 0
@@ -169,7 +169,7 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF COALESCE(trim(NEW.payment_gateway_id), '') = '' THEN
+  IF COALESCE(btrim(NEW.payment_gateway_id), '') = '' THEN
     RAISE EXCEPTION 'payout_eligible=true requires non-empty payment_gateway_id'
       USING ERRCODE = '23514';
   END IF;
@@ -179,7 +179,7 @@ BEGIN
     FROM public.payment_events e
     WHERE e.event_type = 'success'
       AND e.status = 'completed'
-      AND e.payment_id = NEW.payment_gateway_id
+      AND btrim(e.payment_id) = btrim(NEW.payment_gateway_id)
       AND COALESCE(e.metadata->>'source', '') = 'webhook'
   )
   INTO v_has_canonical_event;
@@ -211,7 +211,7 @@ REVOKE ALL ON FUNCTION public.zz_enforce_payment_canonical_evidence()
 -- =============================================================================
 
 CREATE INDEX IF NOT EXISTS payment_events_success_webhook_idx
-  ON public.payment_events (payment_id, event_type, status, (metadata->>'source'))
+  ON public.payment_events (btrim(payment_id), event_type, status, (metadata->>'source'))
   WHERE event_type = 'success'
     AND status = 'completed'
     AND payment_id IS NOT NULL;
