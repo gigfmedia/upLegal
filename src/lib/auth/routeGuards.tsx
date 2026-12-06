@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { sanitizeInternalRedirect } from '@/lib/safeRedirect';
 import { handleAuthError } from './authErrorHandler';
 
 /**
@@ -25,7 +26,8 @@ export const ProtectedRoute = ({
       // If not authenticated, redirect to login
       if (!isAuthenticated) {
         const redirectUrl = `${location.pathname}${location.search}`;
-        navigate(`${redirectTo}?redirect=${encodeURIComponent(redirectUrl)}`, { 
+        const safeRedirectTo = sanitizeInternalRedirect(redirectTo) ?? '/auth/login';
+        navigate(`${safeRedirectTo}?redirect=${encodeURIComponent(redirectUrl)}`, {
           replace: true 
         });
       } 
@@ -74,7 +76,10 @@ export const GuestRoute = ({
     if (!isLoading && isAuthenticated) {
       // If there's a redirect URL in the query params, use it
       const params = new URLSearchParams(location.search);
-      const redirectUrl = params.get('redirect') || redirectTo;
+      const redirectUrl =
+        sanitizeInternalRedirect(params.get('redirect')) ??
+        sanitizeInternalRedirect(redirectTo) ??
+        '/dashboard';
       navigate(redirectUrl, { replace: true });
     }
   }, [isAuthenticated, isLoading, navigate, location, redirectTo]);

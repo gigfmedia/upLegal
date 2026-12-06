@@ -6,6 +6,7 @@ import { validateAndRefreshSession, refreshSession } from '@/lib/sessionUtils';
 import { handleAuthError } from '@/lib/authErrorHandler';
 import { setOwnerActive, isOwnerEmail } from '@/lib/owner';
 import { identifyProUser, resetProIdentity, trackProSessionReturn } from '@/lib/proAnalytics';
+import { sanitizeInternalRedirect } from '@/lib/safeRedirect';
 
 declare module '@supabase/supabase-js' {
   interface User {
@@ -448,7 +449,8 @@ export const useRequireAuth = (redirectTo = '/auth/login') => {
     if (!isLoading && !isAuthenticated) {
       // Store the current URL for redirecting back after login
       const redirectUrl = `${window.location.pathname}${window.location.search}`;
-      window.location.href = `${redirectTo}?redirect=${encodeURIComponent(redirectUrl)}`;
+      const safeRedirectTo = sanitizeInternalRedirect(redirectTo) ?? '/auth/login';
+      window.location.href = `${safeRedirectTo}?redirect=${encodeURIComponent(redirectUrl)}`;
     }
   }, [isAuthenticated, isLoading, redirectTo]);
   

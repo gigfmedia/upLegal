@@ -1,11 +1,5 @@
 import * as Sentry from '@sentry/react';
-import * as React from 'react';
-import {
-  createRoutesFromChildren,
-  matchRoutes,
-  useLocation,
-  useNavigationType,
-} from 'react-router-dom';
+import { reactRouterBrowserTracingIntegration } from '@sentry/react/react-router';
 
 const dsn = import.meta.env.VITE_SENTRY_DSN as string | undefined;
 
@@ -16,15 +10,7 @@ if (!dsn) {
   Sentry.init({
     dsn,
     environment: import.meta.env.MODE,
-    integrations: [
-      Sentry.reactRouterV6BrowserTracingIntegration({
-        useEffect: React.useEffect,
-        useLocation,
-        useNavigationType,
-        createRoutesFromChildren,
-        matchRoutes,
-      }),
-    ],
+    integrations: [reactRouterBrowserTracingIntegration()],
     tracesSampleRate: 0.1,
     tracePropagationTargets: [/^\//],
   });

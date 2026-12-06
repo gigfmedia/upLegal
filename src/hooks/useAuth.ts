@@ -3,6 +3,7 @@ import { User, Session } from '@supabase/supabase-js';
 import { AuthContext, type AuthContextType } from '@/contexts/AuthContext/clean/AuthContext';
 import type { UserData, Profile } from '@/contexts/AuthContext/clean/AuthContext';
 import { handleAuthError } from '@/lib/authErrorHandler';
+import { sanitizeInternalRedirect } from '@/lib/safeRedirect';
 
 /**
  * A hook to access the authentication context and provide authentication methods
@@ -117,7 +118,8 @@ export const useRequireAuth = (redirectTo: string = '/auth/login') => {
   if (!auth.isLoading && !auth.isAuthenticated && typeof window !== 'undefined') {
     // Store the current URL for redirecting back after login
     const redirectUrl = `${window.location.pathname}${window.location.search}`;
-    window.location.href = `${redirectTo}?redirect=${encodeURIComponent(redirectUrl)}`;
+    const safeRedirectTo = sanitizeInternalRedirect(redirectTo) ?? '/auth/login';
+    window.location.href = `${safeRedirectTo}?redirect=${encodeURIComponent(redirectUrl)}`;
   }
   
   return auth;

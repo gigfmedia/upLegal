@@ -1,3 +1,5 @@
+import { sanitizeInternalRedirect } from '@/lib/safeRedirect';
+
 /**
  * FASE 5.6 — constantes únicas de consentimiento legal.
  * Versiones estables; cambiarlas solo ante actualización material de textos.
@@ -38,16 +40,7 @@ export function hasCurrentLegalConsent(
 
 /** Destino interno seguro post-consentimiento (default: raíz). */
 export function sanitizeRedirectForConsent(raw: string | null | undefined): string {
-  if (!raw) return '/';
-  let path = raw.trim();
-  try {
-    path = decodeURIComponent(path);
-  } catch {
-    return '/';
-  }
-  if (!path.startsWith('/') || path.startsWith('//')) return '/';
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path)) return '/';
-  return path;
+  return sanitizeInternalRedirect(raw) ?? '/';
 }
 
 export function buildConsentPatch(nowIso = new Date().toISOString()): LegalConsentState {
