@@ -197,12 +197,7 @@ root.render(
   <StrictMode>
     <HelmetProvider>
       <ThemeProvider>
-        <BrowserRouter
-          future={{
-            v7_startTransition: true,
-            v7_relativeSplatPath: true,
-          }}
-        >
+        <BrowserRouter>
           <AppWrapper />
         </BrowserRouter>
       </ThemeProvider>

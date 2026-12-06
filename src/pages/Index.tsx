@@ -32,6 +32,7 @@ import { detectEspecialidad } from "@/utils/askLLM";
 import { useLegalCategoryClassifier } from "@/hooks/useLegalCategoryClassifier";
 import { useProFounderCapacity } from "@/hooks/useProSubscription";
 import { resolveFounderAvailability } from "@/lib/proFounderDisplay";
+import { sanitizeInternalRedirect } from "@/lib/safeRedirect";
 
 import { PaymentMethods as MPbadge } from '@/components/MercadoPagoBadge';
 
@@ -78,7 +79,7 @@ const Index = () => {
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     if (urlParams.get('login') === 'true') {
-      const redirectTo = urlParams.get('redirectTo');
+      const redirectTo = sanitizeInternalRedirect(urlParams.get('redirectTo'));
       if (redirectTo) setPendingRedirect(redirectTo);
       // 4.60A: error legible si el usuario canceló Google u OAuth falló.
       const oauthError = urlParams.get('oauth_error');
@@ -125,7 +126,7 @@ const Index = () => {
   // Redirect after login if there's a pending redirect
   useEffect(() => {
     if (user && pendingRedirect) {
-      const url = decodeURIComponent(pendingRedirect);
+      const url = sanitizeInternalRedirect(pendingRedirect) ?? '/';
       setPendingRedirect(null);
       navigate(url, { replace: true });
     }
@@ -1250,7 +1251,7 @@ const Index = () => {
             onModeChange={setAuthMode}
             onLoginSuccess={() => {
               if (pendingRedirect) {
-                const url = decodeURIComponent(pendingRedirect);
+                const url = sanitizeInternalRedirect(pendingRedirect) ?? '/';
                 setPendingRedirect(null);
                 navigate(url, { replace: true });
               }

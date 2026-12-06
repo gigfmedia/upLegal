@@ -2,6 +2,7 @@ import posthog from 'posthog-js';
 import { supabase } from '@/lib/supabaseClient';
 import { captureSignUpStarted } from '@/lib/proAnalytics';
 import { storePendingConsent, buildPendingConsentSnapshot, type PendingConsentSnapshot } from '@/lib/legalConsent';
+import { sanitizeInternalRedirect } from '@/lib/safeRedirect';
 
 /**
  * FASE 4.60A — Google Sign-In (autenticación solamente).
@@ -20,20 +21,8 @@ function track(event: string, props?: Record<string, unknown>) {
   }
 }
 
-/** Solo rutas internas. Rechaza absolutas, protocol-relative y esquemas. */
 export function sanitizePostAuthRedirect(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  let path = raw.trim();
-  try {
-    path = decodeURIComponent(path);
-  } catch {
-    return null;
-  }
-  if (!path.startsWith('/')) return null;
-  if (path.startsWith('//')) return null;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path)) return null;
-  if (/^(javascript|data|vbscript):/i.test(path)) return null;
-  return path || null;
+  return sanitizeInternalRedirect(raw);
 }
 
 export function storePostAuthRedirect(path: string | null | undefined): void {

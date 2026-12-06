@@ -5,6 +5,7 @@ import { Bell, Check, CheckCheck, Clock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
+import { sanitizeInternalRedirect } from '@/lib/safeRedirect';
 import { useAuth } from '@/hooks/useAuthState';
 import {
   getAuthToken,
@@ -68,7 +69,8 @@ export default function NotificationsPage() {
         notification_type: n.type,
         entity_type: n.entityType,
       });
-      if (n.link) navigate(n.link);
+      const safeLink = sanitizeInternalRedirect(n.link);
+      if (safeLink) navigate(safeLink);
     },
     onSuccess: () => invalidate(),
   });
