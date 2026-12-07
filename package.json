@@ -10,6 +10,9 @@
     "@typescript-eslint/typescript-estree": {
       "minimatch": "11.0.10"
     },
+    "mercadopago": {
+      "uuid": "11.1.1"
+    },
     "nodemon": {
       "minimatch": "11.0.10"
     }
