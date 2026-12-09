@@ -49,7 +49,7 @@ BEGIN
   SELECT e.created_at
     INTO v_event_at
   FROM public.payment_events e
-  JOIN public.payments p ON p.payment_gateway_id = e.payment_id
+  JOIN public.payments p ON btrim(p.payment_gateway_id) = btrim(e.payment_id)
   WHERE p.id = p_payment_id
     AND e.event_type = 'success'
     AND e.status = 'completed'
@@ -71,7 +71,7 @@ BEGIN
         AND COALESCE(p.lawyer_amount, 0) > 0
         AND COALESCE(p.amount, 0) > 0
         AND p.payment_gateway_id IS NOT NULL
-        AND COALESCE(trim(p.payment_gateway_id), '') <> ''
+        AND COALESCE(btrim(p.payment_gateway_id), '') <> ''
       )
   WHERE p.id = p_payment_id
     AND p.confirmed_at IS NULL;
@@ -113,7 +113,7 @@ DECLARE
   v_existing_source text;
   v_payment_uuid uuid;
 BEGIN
-  v_clean_payment_id := NULLIF(trim(COALESCE(p_payment_id, '')), '');
+  v_clean_payment_id := NULLIF(btrim(COALESCE(p_payment_id, '')), '');
   IF v_clean_payment_id IS NULL THEN
     RAISE EXCEPTION 'p_payment_id is required for canonical webhook event'
       USING ERRCODE = '22023';
@@ -153,7 +153,7 @@ BEGIN
         INTO v_event_id, v_existing_metadata, v_existing_status
       FROM public.payment_events
       WHERE event_type = 'success'
-        AND payment_id = v_clean_payment_id
+        AND btrim(payment_id) = v_clean_payment_id
       FOR UPDATE;
 
       IF NOT FOUND THEN
@@ -173,7 +173,7 @@ BEGIN
          AND NOT EXISTS (
            SELECT 1
            FROM public.payments p
-           WHERE p.payment_gateway_id = v_clean_payment_id
+           WHERE btrim(p.payment_gateway_id) = v_clean_payment_id
          ) THEN
         PERFORM set_config('uplegal.canonical_event_writer', '', true);
         RAISE EXCEPTION 'cannot promote payment event without canonical payment evidence for payment_id=%', v_clean_payment_id
@@ -194,7 +194,7 @@ BEGIN
       FOR v_payment_uuid IN
         SELECT p.id
         FROM public.payments p
-        WHERE p.payment_gateway_id = v_clean_payment_id
+        WHERE btrim(p.payment_gateway_id) = v_clean_payment_id
       LOOP
         PERFORM public.zz_reconcile_payment_confirmation(v_payment_uuid);
       END LOOP;

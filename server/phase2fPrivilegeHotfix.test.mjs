@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const bootstrap = read('supabase/bootstrap/20261125080000_payment_events_operational_bootstrap.sql');
+const policy = read('supabase/migrations/20261125090000_phase2f_payment_events_jwt_admin_policy.sql');
 const hotfix = read('supabase/migrations/20261125100000_phase2f_payment_events_privilege_hotfix.sql');
 const eligibility = read('supabase/migrations/20261125120000_phase2f_payout_eligibility.sql');
 const compatibility = read('supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql');
@@ -21,20 +23,25 @@ const PAYMENT = '00000000-0000-4000-a000-000000000111';
 
 const databases = [];
 
-async function asRole(db, role, fn, { uid = null } = {}) {
+const jwtFor = (uid, role = 'user') => ({ sub: uid, app_metadata: { role } });
+
+async function asRole(db, role, fn, { claims = {} } = {}) {
   await db.exec(`SET ROLE ${role}`);
-  if (uid) {
-    await db.query("SELECT set_config('test.uid', $1, false)", [uid]);
-  }
+  await db.query("SELECT set_config('request.jwt.claims', $1, false)", [JSON.stringify(claims)]);
   try {
     return await fn();
   } finally {
     await db.exec('RESET ROLE');
-    await db.exec('RESET test.uid');
+    await db.query("SELECT set_config('request.jwt.claims', '', false)");
   }
 }
 
-async function createDatabase({ withAdminPolicy = true, applyHotfix = true, withEnforcement = false } = {}) {
+async function createDatabase({
+  withPolicy = true,
+  withLegacyPolicy = false,
+  applyHotfix = true,
+  withEnforcement = false,
+} = {}) {
   const db = new PGlite();
   databases.push(db);
 
@@ -44,17 +51,34 @@ async function createDatabase({ withAdminPolicy = true, applyHotfix = true, with
     CREATE ROLE service_role NOLOGIN BYPASSRLS;
     CREATE SCHEMA auth;
     CREATE TABLE auth.users (id uuid PRIMARY KEY);
+    CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
+      SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
+    $$;
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
-      SELECT COALESCE(NULLIF(current_setting('test.role', true), ''), 'service_role')
+      SELECT CASE
+        WHEN current_user IN ('postgres', 'service_role') THEN 'service_role'
+        ELSE current_user
+      END
     $$;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
-      SELECT NULLIF(current_setting('test.uid', true), '')::uuid
+      SELECT NULLIF(auth.jwt()->>'sub', '')::uuid
     $$;
-    CREATE FUNCTION public.security_platform_admin() RETURNS boolean LANGUAGE sql STABLE AS $$
-      SELECT false
+    CREATE FUNCTION public.security_platform_admin() RETURNS boolean LANGUAGE sql STABLE
+    SET search_path = '' AS $$
+      SELECT COALESCE(auth.jwt()->'app_metadata'->>'role' IN ('admin', 'superadmin'), false)
     $$;
+    GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+    GRANT EXECUTE ON FUNCTION auth.jwt(), auth.role(), auth.uid()
+      TO anon, authenticated, service_role;
+    GRANT EXECUTE ON FUNCTION public.security_platform_admin()
+      TO anon, authenticated, service_role;
     CREATE TABLE public.services (id uuid PRIMARY KEY);
   `);
+
+  await db.query(
+    'INSERT INTO auth.users (id) VALUES ($1), ($2), ($3), ($4)',
+    [ADMIN, USER, OTHER, LAWYER]
+  );
 
   await db.exec(basePayments);
   await db.exec(extensions.match(/ALTER TABLE public.payments[\s\S]*?;/)[0]);
@@ -65,33 +89,23 @@ async function createDatabase({ withAdminPolicy = true, applyHotfix = true, with
       ADD COLUMN IF NOT EXISTS appointment_id uuid,
       ADD COLUMN IF NOT EXISTS consultation_id uuid,
       ADD COLUMN IF NOT EXISTS booking_id uuid;
-    CREATE TABLE public.payment_events (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      event_type text NOT NULL,
-      user_id uuid,
-      payment_id text,
-      appointment_id uuid,
-      status text,
-      amount numeric,
-      metadata jsonb DEFAULT '{}',
-      created_at timestamptz DEFAULT now()
-    );
-    CREATE TABLE public.profiles (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id uuid NOT NULL,
-      role text NOT NULL DEFAULT 'user'
-    );
-    ALTER TABLE public.payment_events ENABLE ROW LEVEL SECURITY;
-    CREATE POLICY "Users can view their own payment events"
-      ON public.payment_events FOR SELECT TO public
-      USING (auth.uid() = user_id);
-    GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
-    GRANT ALL ON TABLE public.payment_events TO anon, authenticated, service_role;
-    GRANT ALL ON TABLE public.payments TO anon, authenticated, service_role;
-    GRANT SELECT ON TABLE public.profiles TO authenticated;
   `);
 
-  if (withAdminPolicy) {
+  if (withLegacyPolicy) {
+    await db.exec(`
+      CREATE TABLE public.profiles (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id uuid NOT NULL,
+        role text NOT NULL DEFAULT 'user'
+      );
+      GRANT SELECT ON TABLE public.profiles TO authenticated;
+    `);
+  }
+
+  await db.exec(bootstrap);
+  await db.exec(bootstrap);
+
+  if (withLegacyPolicy) {
     await db.exec(`
       CREATE POLICY "Enable select for admins v2"
         ON public.payment_events FOR SELECT TO authenticated
@@ -103,14 +117,18 @@ async function createDatabase({ withAdminPolicy = true, applyHotfix = true, with
     `);
   }
 
-  await db.query(
-    'INSERT INTO auth.users (id) VALUES ($1), ($2), ($3), ($4)',
-    [ADMIN, USER, OTHER, LAWYER]
-  );
-  await db.query(
-    'INSERT INTO public.profiles (user_id, role) VALUES ($1, $2), ($3, $4)',
-    [ADMIN, 'admin', USER, 'user']
-  );
+  await db.exec(`
+    CREATE POLICY "Users can view their own payment events"
+      ON public.payment_events FOR SELECT TO public
+      USING (auth.uid() = user_id);
+    GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+    GRANT ALL ON TABLE public.payment_events TO anon, authenticated, service_role;
+    GRANT ALL ON TABLE public.payments TO anon, authenticated, service_role;
+  `);
+
+  if (withPolicy) {
+    await db.exec(policy);
+  }
 
   if (applyHotfix) {
     await db.exec(hotfix);
@@ -211,18 +229,18 @@ describe('FASE 2F — hotfix de privilegios y compatibilidad admin', { timeout: 
     });
   });
 
-  it('mantiene SELECT admin bajo RLS y niega SELECT a no-admin y anon', async () => {
+  it('mantiene SELECT admin por JWT y niega SELECT a no-admin y anon', async () => {
     const db = await createDatabase();
     await insertSuccessEvent(db, { userId: OTHER });
 
     const adminRows = await asRole(db, 'authenticated', async () => {
       return (await db.query('SELECT id FROM public.payment_events')).rows;
-    }, { uid: ADMIN });
+    }, { claims: jwtFor(ADMIN, 'admin') });
     expect(adminRows).toHaveLength(1);
 
     const userRows = await asRole(db, 'authenticated', async () => {
       return (await db.query('SELECT id FROM public.payment_events')).rows;
-    }, { uid: USER });
+    }, { claims: jwtFor(USER, 'user') });
     expect(userRows).toHaveLength(0);
 
     await expect(
@@ -233,6 +251,18 @@ describe('FASE 2F — hotfix de privilegios y compatibilidad admin', { timeout: 
       return (await db.query('SELECT id FROM public.payment_events')).rows;
     });
     expect(serviceRows).toHaveLength(1);
+  });
+
+  it('reemplaza la policy legacy de profiles por la policy JWT', async () => {
+    const db = await createDatabase({ withLegacyPolicy: true });
+
+    const policies = await db.query(`
+      SELECT polname, pg_get_expr(polqual, polrelid) AS qual
+      FROM pg_policy
+      WHERE polrelid = 'public.payment_events'::regclass
+    `);
+    expect(policies.rows.some((row) => row.qual?.includes('profiles'))).toBe(false);
+    expect(policies.rows.some((row) => row.polname === 'payment_events_admin_select')).toBe(true);
   });
 
   it('bloquea INSERT/UPDATE/DELETE/TRUNCATE cliente en payment_events', async () => {
@@ -334,7 +364,7 @@ describe('FASE 2F — hotfix de privilegios y compatibilidad admin', { timeout: 
 
     const adminRows = await asRole(db, 'authenticated', async () => {
       return (await db.query('SELECT id FROM public.payment_events')).rows;
-    }, { uid: ADMIN });
+    }, { claims: jwtFor(ADMIN, 'admin') });
     expect(adminRows).toHaveLength(1);
   });
 
@@ -343,8 +373,40 @@ describe('FASE 2F — hotfix de privilegios y compatibilidad admin', { timeout: 
     await expect(db.exec(hotfix)).resolves.toBeDefined();
   });
 
-  it('el hotfix aborta si no puede probar una policy admin basada en profiles.user_id', async () => {
-    const db = await createDatabase({ withAdminPolicy: false, applyHotfix: false });
-    await expect(db.exec(hotfix)).rejects.toThrow(/admin SELECT policy|profiles.user_id/);
+  it('el hotfix aborta si no existe una policy SELECT JWT exacta', async () => {
+    const db = await createDatabase({ withPolicy: false, applyHotfix: false });
+    await expect(db.exec(hotfix)).rejects.toThrow(/Exactly one permissive SELECT policy/);
+  });
+
+  it('el hotfix aborta si la policy JWT no es exacta', async () => {
+    const db = await createDatabase({ withPolicy: false, applyHotfix: false });
+    await db.exec(`
+      CREATE POLICY payment_events_admin_select
+        ON public.payment_events FOR SELECT TO authenticated
+        USING (public.security_platform_admin() OR true);
+    `);
+    await expect(db.exec(hotfix)).rejects.toThrow(/Exactly one permissive SELECT policy/);
+  });
+
+  it('el hotfix aborta si queda una policy SELECT legacy de profiles', async () => {
+    const db = await createDatabase({ withPolicy: false, withLegacyPolicy: true, applyHotfix: false });
+    await db.exec(`
+      CREATE POLICY payment_events_admin_select
+        ON public.payment_events FOR SELECT TO authenticated
+        USING (public.security_platform_admin());
+    `);
+    await expect(db.exec(hotfix)).rejects.toThrow(/profiles-based SELECT policies/);
+  });
+
+  it('el bootstrap aborta si una columna existente es incompatible', async () => {
+    const db = new PGlite();
+    databases.push(db);
+    await db.exec(`
+      CREATE TABLE public.payment_events (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        event_type uuid NOT NULL
+      );
+    `);
+    await expect(db.exec(bootstrap)).rejects.toThrow(/event_type/);
   });
 });

@@ -192,6 +192,60 @@ describe('FASE 2F — migración de elegibilidad de payout', { timeout: 60_000 }
     expect(row.confirmed_at).not.toBeNull();
   });
 
+  it('normaliza espacios en payment_gateway_id y reconcilia el evento normalizado', async () => {
+    const db = await createDatabase();
+    await db.exec(migration);
+    await insertPayment(db, { paymentGatewayId: '  mp_1001  ' });
+
+    expect(await payment(db, PAYMENT)).toMatchObject({
+      payment_gateway_id: 'mp_1001',
+      payout_eligible: false,
+    });
+
+    await insertEvent(db, { paymentId: '  mp_1001  ' });
+
+    expect(await payment(db, PAYMENT)).toMatchObject({
+      payment_gateway_id: 'mp_1001',
+      payout_eligible: true,
+      confirmation_source: 'mercadopago_webhook',
+    });
+  });
+
+  it('convierte payment_gateway_id vacío o solo espacios en NULL', async () => {
+    const db = await createDatabase();
+    await db.exec(migration);
+    await insertPayment(db, {
+      id: HISTORICAL,
+      providerPaymentId: null,
+      paymentGatewayId: '   ',
+    });
+
+    expect(await payment(db, HISTORICAL)).toMatchObject({
+      payment_gateway_id: null,
+      payout_eligible: false,
+    });
+  });
+
+  it('el RPC canónico trimea el payment_id y confirma el pago normalizado', async () => {
+    const db = await createDatabase();
+    await db.exec(migration);
+    await db.exec(compatibility);
+    await insertPayment(db, { paymentGatewayId: '  mp_1001  ' });
+
+    await db.query(
+      `SELECT public.record_webhook_payment_event('  mp_1001  ', 50000, $1, NULL, '{}'::jsonb)`,
+      [USER]
+    );
+
+    const events = await db.query('SELECT payment_id FROM public.payment_events');
+    expect(events.rows).toEqual([{ payment_id: 'mp_1001' }]);
+    expect(await payment(db, PAYMENT)).toMatchObject({
+      payment_gateway_id: 'mp_1001',
+      payout_eligible: true,
+      confirmation_source: 'mercadopago_webhook',
+    });
+  });
+
   it('el RPC canónico es idempotente y no duplica elegibilidad ni pagos', async () => {
     const db = await createDatabase();
     await db.exec(migration);

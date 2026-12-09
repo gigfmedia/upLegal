@@ -49,14 +49,14 @@ Nunca al revés.
 | Cron `weekly-payouts` | **Suspendido** | No reactivar, eliminar ni modificar sin autorización |
 | Edge `process-weekly-payouts` | v27 desplegada; incompatible con el código local | No desplegar el endurecido todavía |
 | Migración Fase 2E | **Aplicada en producción**; SHA `2f0418020ca44d59402f801d8e59a761a853f02937ee7e3d3aaf88b0b9923d2d`; versión remota `20261124183450`; commit `8f79b20` | No reaplicar; verificación de solo lectura de privilegios efectivos pendiente |
-| Migración Fase 2F | Elegibilidad **versionada y pusheada**; hotfix y split de integridad **local/untracked**; **no aplicados** | No existen columnas/triggers de elegibilidad ni enforcement de integridad en producción; Modelo A aprobado (D-011); hotfix/split probados localmente |
+| Migración Fase 2F | Integración local desde el commit local `8db8e89` (no ancestro de `HEAD`); `2F-2a`/`2F-2b` publicadas en `6590914` y modificadas localmente (btrim) en commits locales de este paquete; handler, gateway `20261125110000` y v2/v3/v4 versionados en commits locales de este paquete; **no aplicados** | No existen columnas/triggers de elegibilidad ni enforcement de integridad en producción; Modelo A aprobado (D-011); `payment_events` es DDL NOT RECOVERABLE (D-012); baseline no aprobado/creado/aplicado; **149 PASS** locales posteriores |
 | Trigger manual `/api/admin/trigger-payout` | Roto (401) | No usar ni rodear el control |
 | Webhook Edge de cotizaciones | Sin firma | No usar como fuente de verdad |
 | `payout_logs` | 0 en snapshot histórico | **No** prueba ausencia de pagos |
 | Pago real histórico | No conciliado | No marcarlo como elegible ni pagarlo |
 | Staging | No disponible | Toda migración es de alto riesgo |
 
-**Bloqueantes de Fase 2F:** hotfix y split `2F-2a`/`2F-2b` cerrados en pruebas locales. El hotfix cierra escrituras cliente en `payment_events`, conserva SELECT admin bajo RLS y revoca `TRUNCATE` en `payments`. `2F-2a` mantiene compatibilidad con el webhook legacy; `2F-2b` bloquea INSERT directo de `success` y `payout_eligible=true` sin evidencia, pero requiere el backend nuevo. La suite Phase 2F pasó **70/70** en 7 archivos, incluido PostgreSQL 17 local. Modelo A aprobado: el compromiso de `service_role` queda fuera de alcance y puede fabricar evidencia canónica vía RPC. Fase 2F **no está aplicada** y no está lista para producción hasta completar preflight, respaldo, ventana y autorización.
+**Bloqueantes de Fase 2F:** hotfix y gateway integrados localmente desde el commit local `8db8e89` (no ancestro de `HEAD`); `2F-2a`/`2F-2b` publicadas en `6590914` y modificadas localmente (btrim) en commits locales de este paquete; handler y v2/v3/v4 están versionados en commits locales de este paquete. El hotfix cierra escrituras cliente en `payment_events`, conserva SELECT admin bajo RLS y revoca `TRUNCATE` en `payments`. `2F-2a` mantiene compatibilidad con el webhook legacy; `2F-2b` bloquea INSERT directo de `success` y `payout_eligible=true` sin evidencia, pero requiere el backend nuevo. Resultado local posterior: **149 PASS** (59 en 6 archivos Phase 2F/webhook/gateway/elegibilidad + 90 en payouts/integridad/concurrencia), incluido PostgreSQL 17 local; la cifra histórica 70/70 quedó superada. Modelo A aprobado: el compromiso de `service_role` queda fuera de alcance y puede fabricar evidencia canónica vía RPC. `payment_events` está clasificado como **C. DDL NOT RECOVERABLE** (D-012); la hipótesis de aprovisionamiento fuera de Git no está confirmada; el baseline de recuperación no está aprobado, creado ni aplicado; `appointments` y `profiles.user_id` tampoco están versionados. La coexistencia de policies admin permisivas amplía la autoridad efectiva y requiere una decisión explícita. La reproducibilidad completa está bloqueada. Fase 2F **no está aplicada** y no está lista para producción hasta completar preflight, respaldo, ventana y autorización. El estado de producción no se verificó en esta tarea.
 
 **Advertencia:** si el cron se suspendió con `alter_job`, el comando y el secreto embebido pueden permanecer. Verificar y rotar por separado; no borrar el job sin preservar evidencia.
 
@@ -148,7 +148,7 @@ Cada acción requiere autorización y verificación. No ejecutar en paralelo sin
 | 6 | Deshabilitar Edge sin firma / PII | Founder + Ops | Webhook canónico sigue operativo | Redeploy |
 | 7 | Rotar secretos expuestos | Founder + Ops | Nuevos secretos activos; viejos revocados | Irreversible |
 | 8 | Reconciliar pagos | Payments Operator | Cada pago clasificado | N/A |
-| 9 | Aplicar hotfix, elegibilidad y `2F-2a`; desplegar backend; verificar backend; aplicar `2F-2b` (Modelo A aprobado) | Founder + DB + Ops | Preflight OK; ACL/RLS admin; columnas/triggers/guardia/cola en 0; RPC e inmutabilidad verificados | Rollback documentado; no aplicar `2F-2b` antes del backend verificado |
+| 9 | Aplicar baseline aprobado (si aplica), hotfix, elegibilidad y `2F-2a`; desplegar backend; verificar backend; aplicar `2F-2b` (Modelo A aprobado) | Founder + DB + Ops | Preflight OK; ACL/RLS admin; columnas/triggers/guardia/cola en 0; RPC e inmutabilidad verificados | Rollback documentado; no aplicar `2F-2b` antes del backend verificado |
 | 10 | Desplegar Edge endurecido | Founder + Ops | Versión y health check | Revertir Edge |
 | 11 | Prueba controlada | Founder + Payments | Pago autorizado, monto mínimo, trazabilidad | Revertir y contener |
 | 12 | Reactivar cron | Founder | Job activo, monitoreo y límites | Suspender de nuevo |
@@ -235,7 +235,7 @@ Después de aplicar Fase 2F, un pago solo puede ser elegible si cumple **todas**
 1. **Fase 2E aplicada; verificación de solo lectura completada:** RPC financieras sin EXECUTE para `PUBLIC`, `anon` y `authenticated`; `service_role` conserva acceso.
 2. **Reconciliación cerrada y verificaciones previas completadas:** todos los pagos históricos clasificados; ningún pago desconocido en la cola; evidencia preservada.
 3. **Modelo A aprobado; hotfix y 2F-2a/2F-2b cerrados en pruebas locales.**
-4. **Fase 2F aplicada y verificada en orden:** hotfix → elegibilidad → `2F-2a` → backend con RPC → verificación del backend → `2F-2b`; columnas, constraints, triggers, índice y ACL presentes; SELECT admin conservado; históricos con `payout_eligible=false`; cola elegible en 0.
+4. **Fase 2F aplicada y verificada en orden:** preflight de `payment_events`/índice/gateway → baseline de recuperación solo si está aprobado → hotfix → gateway `20261125110000` → elegibilidad → `2F-2a` → backend con RPC → verificación del backend → `2F-2b`; columnas, constraints, triggers, índice y ACL presentes; SELECT admin conservado; históricos con `payout_eligible=false`; cola elegible en 0. Si falta el DDL base de `payment_events`, el baseline no está aprobado o el índice difiere, detenerse. No modificar el orden de migraciones existente sin autorización.
 5. **Edge endurecido desplegado:** solo después de aplicar y validar la migración; versión revisada, health check y logs sin secretos.
 6. **Prueba controlada:** pago autorizado, monto mínimo, beneficiario de prueba, trazabilidad completa.
 7. **Monitoreo:** alertas de error, transferencias duplicadas, pagos no elegibles y diferencias de saldo.
@@ -384,12 +384,12 @@ Sin registro no hay GO.
 
 - No hay staging.
 - No se verificó producción en vivo durante la redacción; el preflight de solo lectura está registrado en `SECURITY_DECISION_RECORD.md` §5.7.
-- Se ejecutaron tests locales (suite Phase 2F 70/70, incluido PostgreSQL 17 local); no se ejecutó SQL de escritura en producción.
+- La suite local posterior es **149 PASS**, incluido PostgreSQL 17 local; la cifra histórica 70/70 en `8db8e89` quedó superada. En esta revisión se ejecutaron tests locales y no SQL de escritura en producción.
 - Fase 2E está aplicada según el registro autorizado; los privilegios efectivos no se verificaron en esta consolidación.
 - Fase 2F no está aplicada; hotfix y 2F-2a/2F-2b probados localmente bajo Modelo A, pendientes preflight y aplicación.
 - Las migraciones Fase 2F no se probaron contra una copia real de producción.
-- La RLS de `payment_events` conserva SELECT para `authenticated`; el hotfix cierra escrituras cliente y `2F-2b` mantiene SELECT admin. La policy `Admins can view all payment events` usa `profiles.id` y queda como deuda. Los grants de `payments` siguen amplios; el hotfix solo retira `TRUNCATE`; endurecer el resto es deuda separada.
-- El handler del webhook fue modificado en working tree, sin commit; el hotfix y las migraciones `2F-2a`/`2F-2b` están untracked.
+- La RLS de `payment_events` conserva SELECT para `authenticated`; el hotfix cierra escrituras cliente y `2F-2b` mantiene SELECT admin. La evidencia documentada menciona `Enable select for admins v2` (`profiles.user_id`) y `Admins can view all payment events` (`profiles.id`). La coexistencia de policies permisivas amplía la autoridad efectiva y requiere una decisión explícita; no es una solución aprobada. Los grants de `payments` siguen amplios; el hotfix solo retira `TRUNCATE`; endurecer el resto es deuda separada.
+- El handler del webhook, el hotfix y el gateway fueron integrados localmente desde el commit local `8db8e89` (no ancestro de `HEAD`); `2F-2a`/`2F-2b` fueron publicadas en `6590914` y modificadas localmente (btrim) en commits locales de este paquete; el handler y v2/v3/v4 están versionados en commits locales de este paquete. `payment_events` es **DDL NOT RECOVERABLE** (D-012); la hipótesis de aprovisionamiento fuera de Git no está confirmada; el baseline de recuperación no está aprobado, creado ni aplicado; `appointments` y `profiles.user_id` no están versionados; la reproducibilidad completa está bloqueada. El estado de producción no se verificó en esta tarea.
 - El pago real histórico sigue sin conciliación completa.
 - La cuenta Mercado Pago no fue auditada en esta consolidación.
 

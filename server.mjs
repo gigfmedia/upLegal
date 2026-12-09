@@ -2760,10 +2760,11 @@ app.post('/api/documents/create-review-preference', async (req, res) => {
 app.post('/api/mercadopago/webhook', async (req, res) => {
   try {
     const hasCanonicalWebhookSuccessEvent = async (paymentId) => {
+      const normalizedPaymentId = String(paymentId ?? '').trim()
       const { data, error } = await supabase
         .from('payment_events')
         .select('id, metadata')
-        .eq('payment_id', String(paymentId))
+        .eq('payment_id', normalizedPaymentId)
         .eq('event_type', 'success')
         .eq('status', 'completed')
         .limit(1)
@@ -3084,7 +3085,7 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
           .from('payment_events')
           .select('id, created_at')
           .eq('event_type', 'success')
-          .filter('metadata->>payment_id', 'eq', paymentId)
+          .filter('metadata->>payment_id', 'eq', String(paymentId).trim())
           .maybeSingle();
         if (existingSuccess && booking.status === 'confirmed' && booking.payment_id === paymentId) {
           // Verificar si etapas principales ya completadas (appointment + meet)
@@ -3333,7 +3334,7 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
       // evidencia canónica existente se trata como duplicado benigno.
       try {
         const { error: paymentEventError } = await supabase.rpc('record_webhook_payment_event', {
-          p_payment_id: String(paymentId),
+          p_payment_id: String(paymentId ?? '').trim(),
           p_amount: payment.transaction_amount ?? null,
           p_user_id: userId || null,
           p_appointment_id: null,

@@ -7,10 +7,14 @@ import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const bootstrap = read('supabase/bootstrap/20261125080000_payment_events_operational_bootstrap.sql');
+const policy = read('supabase/migrations/20261125090000_phase2f_payment_events_jwt_admin_policy.sql');
 const hotfix = read('supabase/migrations/20261125100000_phase2f_payment_events_privilege_hotfix.sql');
 const eligibility = read('supabase/migrations/20261125120000_phase2f_payout_eligibility.sql');
 const compatibility = read('supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql');
 const enforcement = read('supabase/migrations/20261128120000_phase2f_integrity_enforcement.sql');
+const remediation = read('supabase/migrations/20261204120000_phase2f_production_acl_reconciliation.sql');
+const fkCompatibilityBootstrap = read('supabase/bootstrap/20261204130000_payment_events_fk_compatibility_bootstrap.sql');
 const basePayments = read('supabase/migrations/20240927020000_create_payments_tables.sql')
   .match(/CREATE TABLE[\s\S]*?\n\);/)[0]
   .replaceAll('uuid_generate_v4()', 'gen_random_uuid()');
@@ -68,32 +72,44 @@ async function createDatabase(name) {
   });
 }
 
-async function asRole(client, role, fn, { uid = null } = {}) {
+async function asRole(client, role, fn, { claims = {} } = {}) {
   await client.query(`SET ROLE ${role}`);
-  if (uid) {
-    await client.query("SELECT set_config('test.uid', $1, false)", [uid]);
-  }
+  await client.query("SELECT set_config('request.jwt.claims', $1, false)", [JSON.stringify(claims)]);
   try {
     return await fn();
   } finally {
     await client.query('RESET ROLE');
-    await client.query('RESET test.uid');
+    await client.query("SELECT set_config('request.jwt.claims', '', false)");
   }
 }
+
+const jwtFor = (uid, role = 'user') => ({ sub: uid, app_metadata: { role } });
 
 async function applyBaseSchema(client) {
   await client.query(`
     CREATE SCHEMA auth;
     CREATE TABLE auth.users (id uuid PRIMARY KEY);
+    CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
+      SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
+    $$;
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
-      SELECT COALESCE(NULLIF(current_setting('test.role', true), ''), 'service_role')
+      SELECT CASE
+        WHEN current_user IN ('postgres', 'service_role') THEN 'service_role'
+        ELSE current_user
+      END
     $$;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
-      SELECT NULLIF(current_setting('test.uid', true), '')::uuid
+      SELECT NULLIF(auth.jwt()->>'sub', '')::uuid
     $$;
-    CREATE FUNCTION public.security_platform_admin() RETURNS boolean LANGUAGE sql STABLE AS $$
-      SELECT false
+    CREATE FUNCTION public.security_platform_admin() RETURNS boolean LANGUAGE sql STABLE
+    SET search_path = '' AS $$
+      SELECT COALESCE(auth.jwt()->'app_metadata'->>'role' IN ('admin', 'superadmin'), false)
     $$;
+    GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+    GRANT EXECUTE ON FUNCTION auth.jwt(), auth.role(), auth.uid()
+      TO anon, authenticated, service_role;
+    GRANT EXECUTE ON FUNCTION public.security_platform_admin()
+      TO anon, authenticated, service_role;
     CREATE TABLE public.services (id uuid PRIMARY KEY);
   `);
   await client.query(basePayments);
@@ -105,45 +121,20 @@ async function applyBaseSchema(client) {
       ADD COLUMN IF NOT EXISTS appointment_id uuid,
       ADD COLUMN IF NOT EXISTS consultation_id uuid,
       ADD COLUMN IF NOT EXISTS booking_id uuid;
-    CREATE TABLE public.payment_events (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      event_type text NOT NULL,
-      user_id uuid,
-      payment_id text,
-      appointment_id uuid,
-      status text,
-      amount numeric,
-      metadata jsonb DEFAULT '{}',
-      created_at timestamptz DEFAULT now()
-    );
-    CREATE TABLE public.profiles (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id uuid NOT NULL,
-      role text NOT NULL DEFAULT 'user'
-    );
-    ALTER TABLE public.payment_events ENABLE ROW LEVEL SECURITY;
-    CREATE POLICY "Enable select for admins v2"
-      ON public.payment_events FOR SELECT TO authenticated
-      USING (EXISTS (
-        SELECT 1 FROM public.profiles
-        WHERE profiles.user_id = auth.uid()
-          AND profiles.role = 'admin'
-      ));
+  `);
+  await client.query(bootstrap);
+  await client.query(bootstrap);
+  await client.query(`
     CREATE POLICY "Users can view their own payment events"
       ON public.payment_events FOR SELECT TO public
       USING (auth.uid() = user_id);
     GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
     GRANT ALL ON TABLE public.payment_events TO anon, authenticated, service_role;
     GRANT ALL ON TABLE public.payments TO anon, authenticated, service_role;
-    GRANT SELECT ON TABLE public.profiles TO authenticated;
   `);
   await client.query(
     'INSERT INTO auth.users (id) VALUES ($1), ($2), ($3), ($4)',
     [ADMIN, USER, OTHER, LAWYER]
-  );
-  await client.query(
-    'INSERT INTO public.profiles (user_id, role) VALUES ($1, $2), ($3, $4)',
-    [ADMIN, 'admin', USER, 'user']
   );
 }
 
@@ -176,6 +167,64 @@ async function payment(client) {
 
 async function eventCount(client) {
   return (await client.query('SELECT count(*)::int AS n FROM public.payment_events')).rows[0].n;
+}
+
+async function tableAcl(client) {
+  return (await client.query(`
+    SELECT COALESCE(grantee.rolname, 'PUBLIC') AS grantee, acl.privilege_type
+    FROM pg_class c
+    CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) acl
+    LEFT JOIN pg_roles grantee ON grantee.oid = acl.grantee
+    WHERE c.oid = 'public.payment_events'::regclass
+      AND acl.grantee <> c.relowner
+    ORDER BY grantee, acl.privilege_type
+  `)).rows;
+}
+
+async function policies(client) {
+  return (await client.query(`
+    SELECT polname, polcmd, polpermissive, pg_get_expr(polqual, polrelid) AS qual
+    FROM pg_policy
+    WHERE polrelid = 'public.payment_events'::regclass
+    ORDER BY polname
+  `)).rows;
+}
+
+async function appointmentForeignKey(client) {
+  return (await client.query(`
+    SELECT con.conname, con.confrelid::regclass::text AS target,
+           pg_get_constraintdef(con.oid) AS definition
+    FROM pg_constraint con
+    JOIN pg_attribute a
+      ON a.attrelid = con.conrelid
+     AND a.attnum = ANY (con.conkey)
+    WHERE con.conrelid = 'public.payment_events'::regclass
+      AND con.contype = 'f'
+      AND a.attname = 'appointment_id'
+  `)).rows;
+}
+
+async function appointmentForeignKeyDetails(client) {
+  return (await client.query(`
+    SELECT con.conname, con.confrelid::regclass::text AS target,
+           pg_get_constraintdef(con.oid) AS definition,
+           con.convalidated, con.confdeltype, con.confupdtype, con.confmatchtype
+    FROM pg_constraint con
+    JOIN pg_attribute a
+      ON a.attrelid = con.conrelid
+     AND a.attnum = ANY (con.conkey)
+    WHERE con.conrelid = 'public.payment_events'::regclass
+      AND con.contype = 'f'
+      AND a.attname = 'appointment_id'
+  `)).rows;
+}
+
+async function applyPhase2f(client) {
+  await client.query(policy);
+  await client.query(hotfix);
+  await client.query(eligibility);
+  await client.query(compatibility);
+  await client.query(enforcement);
 }
 
 describe.skipIf(!dockerAvailable)('FASE 2F — PostgreSQL 17 local', { timeout: 120_000 }, () => {
@@ -231,9 +280,46 @@ describe.skipIf(!dockerAvailable)('FASE 2F — PostgreSQL 17 local', { timeout: 
     }
   }, 60_000);
 
+  it('bootstrap: es idempotente y conserva el contrato operativo de columnas', async () => {
+    const client = await createDatabase('phase2f_bootstrap');
+    await applyBaseSchema(client);
+
+    const columns = await client.query(`
+      SELECT column_name, data_type, is_nullable
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'payment_events'
+      ORDER BY ordinal_position
+    `);
+    expect(columns.rows).toEqual([
+      { column_name: 'id', data_type: 'uuid', is_nullable: 'NO' },
+      { column_name: 'event_type', data_type: 'text', is_nullable: 'NO' },
+      { column_name: 'user_id', data_type: 'uuid', is_nullable: 'YES' },
+      { column_name: 'payment_id', data_type: 'text', is_nullable: 'YES' },
+      { column_name: 'appointment_id', data_type: 'uuid', is_nullable: 'YES' },
+      { column_name: 'status', data_type: 'text', is_nullable: 'YES' },
+      { column_name: 'amount', data_type: 'numeric', is_nullable: 'YES' },
+      { column_name: 'metadata', data_type: 'jsonb', is_nullable: 'YES' },
+      { column_name: 'created_at', data_type: 'timestamp with time zone', is_nullable: 'YES' },
+    ]);
+
+    const fk = await client.query(`
+      SELECT 1
+      FROM pg_constraint con
+      JOIN pg_attribute a
+        ON a.attrelid = con.conrelid
+       AND a.attnum = ANY (con.conkey)
+      WHERE con.conrelid = 'public.payment_events'::regclass
+        AND con.contype = 'f'
+        AND a.attname = 'appointment_id'
+    `);
+    expect(fk.rows).toHaveLength(0);
+  });
+
   it('compatibilidad: el webhook legacy service_role sigue insertando success', async () => {
     const client = await createDatabase('phase2f_compat');
     await applyBaseSchema(client);
+    await client.query(policy);
     await client.query(hotfix);
     await client.query(eligibility);
     await client.query(compatibility);
@@ -257,6 +343,7 @@ describe.skipIf(!dockerAvailable)('FASE 2F — PostgreSQL 17 local', { timeout: 
   it('enforcement: bloquea success directo, permite RPC y conserva lectura admin', async () => {
     const client = await createDatabase('phase2f_enforce');
     await applyBaseSchema(client);
+    await client.query(policy);
     await client.query(hotfix);
     await client.query(eligibility);
     await client.query(compatibility);
@@ -285,12 +372,12 @@ describe.skipIf(!dockerAvailable)('FASE 2F — PostgreSQL 17 local', { timeout: 
 
     const adminRows = await asRole(client, 'authenticated', async () => {
       return (await client.query('SELECT id FROM public.payment_events')).rows;
-    }, { uid: ADMIN });
+    }, { claims: jwtFor(ADMIN, 'admin') });
     expect(adminRows).toHaveLength(1);
 
     const userRows = await asRole(client, 'authenticated', async () => {
       return (await client.query('SELECT id FROM public.payment_events')).rows;
-    }, { uid: USER });
+    }, { claims: jwtFor(USER, 'user') });
     expect(userRows).toHaveLength(0);
 
     await expect(
@@ -300,5 +387,248 @@ describe.skipIf(!dockerAvailable)('FASE 2F — PostgreSQL 17 local', { timeout: 
     await expect(
       asRole(client, 'authenticated', () => client.query('TRUNCATE public.payments'))
     ).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('remediación: elimina la policy legacy, revoca REFERENCES/TRIGGER/MAINTAIN y conserva RPC/ACL', async () => {
+    const client = await createDatabase('phase2f_remediation');
+    await applyBaseSchema(client);
+    await applyPhase2f(client);
+
+    const beforeAcl = await tableAcl(client);
+    expect(beforeAcl).toEqual(expect.arrayContaining([
+      { grantee: 'authenticated', privilege_type: 'SELECT' },
+      { grantee: 'service_role', privilege_type: 'INSERT' },
+      { grantee: 'service_role', privilege_type: 'REFERENCES' },
+      { grantee: 'service_role', privilege_type: 'TRIGGER' },
+      { grantee: 'service_role', privilege_type: 'MAINTAIN' },
+    ]));
+
+    const beforePolicies = await policies(client);
+    expect(
+      beforePolicies.find((row) => row.polname === 'Users can view their own payment events')
+    ).toMatchObject({ polcmd: 'r' });
+
+    await client.query(remediation);
+
+    expect(await tableAcl(client)).toEqual([
+      { grantee: 'authenticated', privilege_type: 'SELECT' },
+      { grantee: 'service_role', privilege_type: 'INSERT' },
+      { grantee: 'service_role', privilege_type: 'SELECT' },
+    ]);
+
+    const afterPolicies = await policies(client);
+    expect(
+      afterPolicies.some((row) => row.polname === 'Users can view their own payment events')
+    ).toBe(false);
+    expect(
+      afterPolicies.some((row) => row.polname === 'payment_events_admin_select')
+    ).toBe(true);
+
+    await client.query(remediation);
+    expect(await tableAcl(client)).toEqual([
+      { grantee: 'authenticated', privilege_type: 'SELECT' },
+      { grantee: 'service_role', privilege_type: 'INSERT' },
+      { grantee: 'service_role', privilege_type: 'SELECT' },
+    ]);
+
+    await insertPayment(client, 'mp_remediation_pg17');
+    await asRole(client, 'service_role', () =>
+      client.query("SELECT public.record_webhook_payment_event('mp_remediation_pg17', 50000, NULL, NULL, '{}'::jsonb)")
+    );
+
+    expect(await eventCount(client)).toBe(1);
+    await expect(payment(client)).resolves.toMatchObject({
+      payout_eligible: true,
+      confirmation_source: 'mercadopago_webhook',
+      payment_gateway_id: 'mp_remediation_pg17',
+    });
+  });
+
+  it('remediación: detecta la FK appointment_id y no la elimina', async () => {
+    const client = await createDatabase('phase2f_remediation_fk');
+    await applyBaseSchema(client);
+    await applyPhase2f(client);
+    await client.query(`
+      CREATE TABLE public.appointments (id uuid PRIMARY KEY);
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.appointments(id);
+    `);
+
+    const before = await appointmentForeignKey(client);
+    expect(before).toEqual([
+      {
+        conname: 'payment_events_appointment_id_fkey',
+        target: 'appointments',
+        definition: 'FOREIGN KEY (appointment_id) REFERENCES appointments(id)',
+      },
+    ]);
+
+    await client.query(remediation);
+
+    expect(await appointmentForeignKey(client)).toEqual(before);
+    await expect(client.query(bootstrap)).rejects.toThrow(
+      /appointment_id must not have a foreign key/
+    );
+  });
+
+  it('bootstrap FK compatible: esquema sin FK sigue funcionando e idempotente', async () => {
+    const client = await createDatabase('phase2f_fk_compat_no_fk');
+    await applyBaseSchema(client);
+
+    expect(await appointmentForeignKeyDetails(client)).toEqual([]);
+    await client.query(fkCompatibilityBootstrap);
+    await client.query(fkCompatibilityBootstrap);
+    expect(await appointmentForeignKeyDetails(client)).toEqual([]);
+  });
+
+  it('bootstrap FK compatible: tolera una FK válida y no la altera', async () => {
+    const client = await createDatabase('phase2f_fk_compat_valid');
+    await applyBaseSchema(client);
+    await client.query(`
+      CREATE TABLE public.appointments (id uuid PRIMARY KEY);
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.appointments(id);
+    `);
+
+    const before = await appointmentForeignKeyDetails(client);
+    expect(before).toEqual([
+      {
+        conname: 'payment_events_appointment_id_fkey',
+        target: 'appointments',
+        definition: 'FOREIGN KEY (appointment_id) REFERENCES appointments(id)',
+        convalidated: true,
+        confdeltype: 'a',
+        confupdtype: 'a',
+        confmatchtype: 's',
+      },
+    ]);
+
+    const shape = await client.query(`
+      SELECT source.data_type AS source_type,
+             source.is_nullable AS source_nullable,
+             target.data_type AS target_type
+      FROM information_schema.columns source
+      JOIN information_schema.columns target
+        ON target.table_schema = 'public'
+       AND target.table_name = 'appointments'
+       AND target.column_name = 'id'
+      WHERE source.table_schema = 'public'
+        AND source.table_name = 'payment_events'
+        AND source.column_name = 'appointment_id'
+    `);
+    expect(shape.rows[0]).toEqual({
+      source_type: 'uuid',
+      source_nullable: 'YES',
+      target_type: 'uuid',
+    });
+
+    await client.query(fkCompatibilityBootstrap);
+    await client.query(fkCompatibilityBootstrap);
+
+    expect(await appointmentForeignKeyDetails(client)).toEqual(before);
+  });
+
+  it('bootstrap FK compatible: rechaza una FK hacia otra tabla sin eliminarla', async () => {
+    const client = await createDatabase('phase2f_fk_compat_bad_target');
+    await applyBaseSchema(client);
+    await client.query(`
+      CREATE TABLE public.other_appointments (id uuid PRIMARY KEY);
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.other_appointments(id);
+    `);
+
+    await expect(client.query(fkCompatibilityBootstrap)).rejects.toThrow(
+      /must reference public\.appointments\(id\)/
+    );
+
+    await client.query('ROLLBACK');
+    expect((await appointmentForeignKeyDetails(client))[0]).toMatchObject({
+      conname: 'payment_events_appointment_id_fkey',
+      target: 'other_appointments',
+    });
+  });
+
+  it('bootstrap FK compatible: rechaza una FK a appointments(external_id) sin eliminarla', async () => {
+    const client = await createDatabase('phase2f_fk_compat_bad_column');
+    await applyBaseSchema(client);
+    await client.query(`
+      CREATE TABLE public.appointments (
+        id uuid PRIMARY KEY,
+        external_id uuid NOT NULL UNIQUE
+      );
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.appointments(external_id);
+    `);
+
+    await expect(client.query(fkCompatibilityBootstrap)).rejects.toThrow(
+      /must reference public\.appointments\(id\) of type uuid/
+    );
+
+    await client.query('ROLLBACK');
+    expect((await appointmentForeignKeyDetails(client))[0]).toMatchObject({
+      conname: 'payment_events_appointment_id_fkey',
+      target: 'appointments',
+    });
+  });
+
+  it('bootstrap FK compatible: rechaza una FK NOT VALID sin eliminarla', async () => {
+    const client = await createDatabase('phase2f_fk_compat_not_valid');
+    await applyBaseSchema(client);
+    await client.query(`
+      CREATE TABLE public.appointments (id uuid PRIMARY KEY);
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.appointments(id)
+        NOT VALID;
+    `);
+
+    await expect(client.query(fkCompatibilityBootstrap)).rejects.toThrow(
+      /must be validated/
+    );
+
+    await client.query('ROLLBACK');
+    expect((await appointmentForeignKeyDetails(client))[0]).toMatchObject({
+      conname: 'payment_events_appointment_id_fkey',
+      convalidated: false,
+    });
+  });
+
+  it('bootstrap FK compatible: preserva la integridad referencial', async () => {
+    const client = await createDatabase('phase2f_fk_compat_integrity');
+    await applyBaseSchema(client);
+    await client.query(`
+      CREATE TABLE public.appointments (id uuid PRIMARY KEY);
+      ALTER TABLE public.payment_events
+        ADD CONSTRAINT payment_events_appointment_id_fkey
+        FOREIGN KEY (appointment_id) REFERENCES public.appointments(id);
+    `);
+    await client.query(fkCompatibilityBootstrap);
+
+    const appointment = '00000000-0000-4000-a000-000000000401';
+    const missing = '00000000-0000-4000-a000-000000000499';
+    await client.query('INSERT INTO public.appointments (id) VALUES ($1)', [appointment]);
+
+    await expect(
+      client.query(
+        `INSERT INTO public.payment_events (event_type, appointment_id, status)
+         VALUES ('started', $1, 'pending')`,
+        [missing]
+      )
+    ).rejects.toMatchObject({ code: '23503' });
+
+    await client.query(
+      `INSERT INTO public.payment_events (event_type, appointment_id, status)
+       VALUES ('started', $1, 'pending')`,
+      [appointment]
+    );
+    expect(await eventCount(client)).toBe(1);
+
+    await expect(
+      client.query('DELETE FROM public.appointments WHERE id = $1', [appointment])
+    ).rejects.toMatchObject({ code: '23503' });
   });
 });

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from './useAuth';
+import { sanitizeInternalRedirect } from '@/lib/safeRedirect';
 import { handleAuthError } from '@/lib/authErrorHandler';
 
 /**
@@ -66,14 +67,15 @@ export const useAuthRedirect = (options: {
     if (requireAuth && !auth.isAuthenticated) {
       const redirectUrl = redirectBack ? currentPath : undefined;
       const redirectQuery = redirectUrl ? `?redirect=${encodeURIComponent(redirectUrl)}` : '';
-      navigate(`${authRedirectTo}${redirectQuery}`, { replace: true });
+      const safeAuthRedirectTo = sanitizeInternalRedirect(authRedirectTo) ?? '/auth/login';
+      navigate(`${safeAuthRedirectTo}${redirectQuery}`, { replace: true });
       return;
     }
     
     // If user is authenticated but doesn't have required roles
     if (auth.isAuthenticated && requiredRoles.length > 0 && !hasRequiredRole) {
       handleAuthError(new Error('You do not have permission to access this page'));
-      navigate(unauthorizedRedirectTo, { replace: true });
+      navigate(sanitizeInternalRedirect(unauthorizedRedirectTo) ?? '/unauthorized', { replace: true });
       return;
     }
   }, [
@@ -92,7 +94,10 @@ export const useAuthRedirect = (options: {
   // Helper function to redirect after successful authentication
   const redirectAfterAuth = (defaultPath = '/dashboard') => {
     const params = new URLSearchParams(location.search);
-    const redirectUrl = params.get('redirect') || defaultPath;
+    const redirectUrl =
+      sanitizeInternalRedirect(params.get('redirect')) ??
+      sanitizeInternalRedirect(defaultPath) ??
+      '/dashboard';
     navigate(redirectUrl, { replace: true });
   };
   

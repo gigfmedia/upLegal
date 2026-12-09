@@ -99,16 +99,17 @@ No incluir en este documento nombres, correos, RUT, IDs, tokens ni contenido de 
 | Firma del webhook Edge | **No realizado** | Fase 2B/2C |
 | Autenticación de PII | **No realizado** | Fase 2C |
 | Revocación de RPC financieras | **Aplicada en producción**; verificación de privilegios efectivos pendiente | Fase 2E |
-| Elegibilidad e integridad de payout | Elegibilidad versionada/pusheada; hotfix y split de integridad local/untracked; no aplicados; Modelo A aprobado | Fase 2F |
+| Elegibilidad e integridad de payout | Integración local desde el commit local `8db8e89` (no ancestro de `HEAD`); `2F-2a`/`2F-2b` publicadas en `6590914` y modificadas localmente (btrim) en commits locales de este paquete; hotfix, gateway y handler versionados en commits locales de este paquete; no aplicados; Modelo A aprobado | Fase 2F |
 | Cron de payouts | Suspendido | Confirmación del usuario |
 | Edge de payouts endurecido | **No desplegado** | Fase 2F |
 | Staging | **No disponible** | Fase 2E/2F |
 
 **Fase 2E:** aplicada con SHA `2f0418020ca44d59402f801d8e59a761a853f02937ee7e3d3aaf88b0b9923d2d`, versión remota `20261124183450` y reconciliación en Git mediante el commit `8f79b20`; no reaplicar.  
-**Fase 2F:** elegibilidad versionada y pusheada; hotfix y split de integridad local/untracked; ninguna aplicación nueva en producción. El hotfix cierra escrituras cliente en `payment_events`, conserva SELECT admin bajo RLS y revoca `TRUNCATE` en `payments`. Los grants de `payments` siguen amplios; el hotfix solo retira `TRUNCATE`; endurecer el resto es deuda separada. `2F-2a` mantiene compatibilidad con el webhook legacy; `2F-2b` bloquea INSERT directo de `success` y `payout_eligible=true` sin evidencia, y requiere el backend nuevo. Suite Phase 2F **70/70** en 7 archivos, incluido PostgreSQL 17 local. El compromiso de `service_role` queda fuera de alcance y puede fabricar evidencia canónica vía RPC; es riesgo residual aceptado, no una garantía de origen Mercado Pago.
+**Fase 2F:** integración local desde el commit local `8db8e89` (no ancestro de `HEAD`); `2F-2a`/`2F-2b` fueron publicadas en `6590914` y modificadas localmente (btrim) en commits locales de este paquete, mientras el handler y el gateway `20261125110000` están versionados en commits locales de este paquete; ninguna aplicación nueva en producción. El hotfix cierra escrituras cliente en `payment_events`, conserva SELECT admin bajo RLS y revoca `TRUNCATE` en `payments`. Los grants de `payments` siguen amplios; el hotfix solo retira `TRUNCATE`; endurecer el resto es deuda separada. `2F-2a` mantiene compatibilidad con el webhook legacy; `2F-2b` bloquea INSERT directo de `success` y `payout_eligible=true` sin evidencia, y requiere el backend nuevo. Resultado local posterior: **149 PASS** (59 en 6 archivos Phase 2F/webhook/gateway/elegibilidad + 90 en payouts/integridad/concurrencia), incluido PostgreSQL 17 local; la cifra histórica 70/70 quedó superada. El compromiso de `service_role` queda fuera de alcance y puede fabricar evidencia canónica vía RPC; es riesgo residual aceptado, no una garantía de origen Mercado Pago. `payment_events` está clasificado como **C. DDL NOT RECOVERABLE** (D-012): no existe DDL base versionado ni fuente fiable; la hipótesis de aprovisionamiento fuera de Git no está confirmada. El baseline de recuperación es un diseño **no aprobado, no creado y no aplicado**. `appointments` y `profiles.user_id` tampoco están versionados. La coexistencia de policies admin permisivas amplía la autoridad efectiva y requiere una decisión explícita; no es una solución aprobada. La reproducibilidad completa está bloqueada y el estado de producción no se verificó en esta tarea.
 
 Migraciones Phase 2F:
 - `supabase/migrations/20261125100000_phase2f_payment_events_privilege_hotfix.sql`
+- `supabase/migrations/20261125110000_payments_payment_gateway_id.sql` (nueva, local)
 - `supabase/migrations/20261125120000_phase2f_payout_eligibility.sql`
 - `supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql` (`2F-2a`)
 - `supabase/migrations/20261128120000_phase2f_integrity_enforcement.sql` (`2F-2b`)
@@ -141,7 +142,7 @@ No bloquear antes de migrar.
 6. **OAuth:** eliminar el token de la query string; reducir logs.
 7. **Edge `create-payment`:** obtener la fuente, inventariar llamadas y retirar solo cuando no tenga consumidores.
 8. **RPC:** verificar en solo lectura los privilegios efectivos de Fase 2E, ya aplicada; no reaplicar. Confirmar clientes sin EXECUTE y servidor con `service_role`.
-9. **Payout:** confirmar Modelo A aprobado, completar preflight, aplicar Fase 2F en orden hotfix → elegibilidad → `2F-2a` → backend → verificación del backend → `2F-2b`, y desplegar el Edge endurecido solo después de la migración.
+9. **Payout:** confirmar Modelo A aprobado, completar preflight, aprobar el baseline de recuperación si se requiere, aplicar Fase 2F en orden baseline aprobado (si aplica) → hotfix → elegibilidad → `2F-2a` → backend → verificación del backend → `2F-2b`, y desplegar el Edge endurecido solo después de la migración.
 10. **Bloqueo final:** bloquear rutas legacy solo con evidencia de que no tienen llamadas vivas.
 
 ---
@@ -182,6 +183,7 @@ El legacy puede considerarse aislado solo si:
 | CheckoutResume sin `notification_url` | Abierto | Pago reanudado sin confirmación |
 | Privilegios efectivos de RPC no verificados | Abierto | Verificación de solo lectura |
 | Fase 2F no aplicada | Abierto | Payout Edge incompatible; no presentar como listo |
+| `payment_events` DDL NOT RECOVERABLE (D-012) | Abierto | Instalación limpia y reproducibilidad completa bloqueadas; baseline no aprobado, creado ni aplicado; `appointments`/`profiles.user_id` no versionados; no inventar DDL |
 | 2F-2a: evento `success` de cliente antes del webhook | Mitigado en pruebas locales; no aplicado | Hotfix cierra escrituras cliente; RPC promueve legacy; handler falla cerrado; falta preflight/aplicación |
 | 2F-2b / Modelo A: `service_role` puede fabricar evidencia canónica vía RPC | Aceptado — fuera de alcance | `service_role` es frontera de confianza; bypass directo de `payout_eligible` bloqueado; SELECT admin conservado |
 | Payout Edge incompatible | Abierto | Fallo o payout no controlado |
@@ -208,10 +210,10 @@ El legacy puede considerarse aislado solo si:
 
 - No se verificó el estado remoto de Netlify, Render, Supabase Edge ni Mercado Pago durante esta consolidación.
 - No se descargó la fuente de la Edge `create-payment`.
-- No se ejecutaron pruebas end-to-end del flujo legacy; solo pruebas unitarias/integración locales de Phase 2F.
+- No se ejecutaron pruebas end-to-end del flujo legacy; las pruebas unitarias/integración de Phase 2F se reejecutaron localmente en esta revisión: **149 PASS**. `8db8e89` es un commit local de otra rama, no ancestro de `HEAD`.
 - No hay staging.
 - Fase 2E está aplicada según el registro autorizado; los privilegios efectivos no se verificaron en esta consolidación.
-- Fase 2F no está aplicada; hotfix y 2F-2a/2F-2b probados localmente bajo Modelo A, pendientes preflight y aplicación.
+- Fase 2F no está aplicada; hotfix y 2F-2a/2F-2b probados localmente bajo Modelo A (**149 PASS** en la suite local), pendientes preflight y aplicación. `2F-2a`/`2F-2b` están publicadas en `6590914` y modificadas localmente (btrim) en commits locales de este paquete; el handler está versionado en `be977ee`.
 - Los documentos fuente son históricos y pueden contener afirmaciones superadas.
 - `consultations=0` corresponde al momento del análisis, no necesariamente al estado actual.
 

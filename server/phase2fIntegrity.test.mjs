@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const bootstrap = read('supabase/bootstrap/20261125080000_payment_events_operational_bootstrap.sql');
+const policy = read('supabase/migrations/20261125090000_phase2f_payment_events_jwt_admin_policy.sql');
 const eligibility = read('supabase/migrations/20261125120000_phase2f_payout_eligibility.sql');
 const hotfix = read('supabase/migrations/20261125100000_phase2f_payment_events_privilege_hotfix.sql');
 const compatibility = read('supabase/migrations/20261127120000_phase2f_integrity_compatibility.sql');
@@ -130,17 +132,30 @@ beforeAll(async () => {
     CREATE ROLE service_role NOLOGIN BYPASSRLS;
     CREATE SCHEMA auth;
     CREATE TABLE auth.users (id uuid PRIMARY KEY);
+    CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
+      SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
+    $$;
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
-      SELECT COALESCE(NULLIF(current_setting('test.role', true), ''), 'service_role')
+      SELECT CASE
+        WHEN current_user IN ('postgres', 'service_role') THEN 'service_role'
+        ELSE current_user
+      END
     $$;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
-      SELECT NULLIF(current_setting('test.uid', true), '')::uuid
+      SELECT NULLIF(auth.jwt()->>'sub', '')::uuid
     $$;
-    CREATE FUNCTION public.security_platform_admin() RETURNS boolean LANGUAGE sql STABLE AS $$
-      SELECT false
+    CREATE FUNCTION public.security_platform_admin() RETURNS boolean LANGUAGE sql STABLE
+    SET search_path = '' AS $$
+      SELECT COALESCE(auth.jwt()->'app_metadata'->>'role' IN ('admin', 'superadmin'), false)
     $$;
+    GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+    GRANT EXECUTE ON FUNCTION auth.jwt(), auth.role(), auth.uid()
+      TO anon, authenticated, service_role;
+    GRANT EXECUTE ON FUNCTION public.security_platform_admin()
+      TO anon, authenticated, service_role;
     CREATE TABLE public.services (id uuid PRIMARY KEY);
   `);
+  await db.query('INSERT INTO auth.users (id) VALUES ($1), ($2)', [USER, LAWYER]);
   await db.exec(basePayments);
   await db.exec(extensions.match(/ALTER TABLE public.payments[\s\S]*?;/)[0]);
   await db.exec(`
@@ -150,42 +165,17 @@ beforeAll(async () => {
       ADD COLUMN IF NOT EXISTS appointment_id uuid,
       ADD COLUMN IF NOT EXISTS consultation_id uuid,
       ADD COLUMN IF NOT EXISTS booking_id uuid;
-    CREATE TABLE public.payment_events (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      event_type text NOT NULL,
-      user_id uuid,
-      payment_id text,
-      appointment_id uuid,
-      status text,
-      amount numeric,
-      metadata jsonb DEFAULT '{}',
-      created_at timestamptz DEFAULT now()
-    );
-    CREATE UNIQUE INDEX payment_events_success_payment_once
-      ON public.payment_events (payment_id)
-      WHERE event_type = 'success' AND payment_id IS NOT NULL;
-    CREATE TABLE public.profiles (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id uuid NOT NULL,
-      role text NOT NULL DEFAULT 'user'
-    );
-    ALTER TABLE public.payment_events ENABLE ROW LEVEL SECURITY;
-    CREATE POLICY "Enable select for admins v2"
-      ON public.payment_events FOR SELECT TO authenticated
-      USING (EXISTS (
-        SELECT 1 FROM public.profiles
-        WHERE profiles.user_id = auth.uid()
-          AND profiles.role = 'admin'
-      ));
+  `);
+  await db.exec(bootstrap);
+  await db.exec(`
     CREATE POLICY "Users can view their own payment events"
       ON public.payment_events FOR SELECT TO public
       USING (auth.uid() = user_id);
     GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
     GRANT ALL ON TABLE public.payment_events TO anon, authenticated, service_role;
     GRANT ALL ON TABLE public.payments TO anon, authenticated, service_role;
-    GRANT SELECT ON TABLE public.profiles TO authenticated;
   `);
-  await db.query('INSERT INTO auth.users (id) VALUES ($1), ($2)', [USER, LAWYER]);
+  await db.exec(policy);
   await db.exec(hotfix);
   await db.exec(eligibility);
   await db.exec(compatibility);
@@ -194,7 +184,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.exec('RESET ROLE');
-  await db.exec('RESET test.role');
+  await db.query("SELECT set_config('request.jwt.claims', '', false)");
   await db.exec('TRUNCATE public.payment_events, public.payments');
 });
 

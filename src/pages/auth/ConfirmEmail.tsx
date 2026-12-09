@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
 import { handleAuthError } from '@/lib/authErrorHandler';
+import { sanitizeInternalRedirect } from '@/lib/safeRedirect';
 
 interface ConfirmEmailState {
   status: 'idle' | 'loading' | 'success' | 'error';
@@ -22,7 +23,7 @@ export function ConfirmEmail() {
   
   const token = searchParams.get('token');
   const email = searchParams.get('email');
-  const redirectTo = searchParams.get('redirect') || '/dashboard';
+  const redirectTo = sanitizeInternalRedirect(searchParams.get('redirect')) ?? '/dashboard';
 
   useEffect(() => {
     const confirmEmailAddress = async () => {
