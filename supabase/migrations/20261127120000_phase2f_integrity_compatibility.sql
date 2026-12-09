@@ -110,6 +110,7 @@ DECLARE
   v_metadata jsonb;
   v_existing_metadata jsonb;
   v_existing_status text;
+  v_existing_source text;
   v_payment_uuid uuid;
 BEGIN
   v_clean_payment_id := NULLIF(trim(COALESCE(p_payment_id, '')), '');
@@ -160,7 +161,26 @@ BEGIN
         RAISE;
       END IF;
 
-      IF COALESCE(v_existing_metadata->>'source', '') <> 'webhook'
+      v_existing_source := COALESCE(v_existing_metadata->>'source', '');
+
+      IF v_existing_source = 'migration' THEN
+        PERFORM set_config('uplegal.canonical_event_writer', '', true);
+        RAISE EXCEPTION 'cannot promote migration payment event for payment_id=%', v_clean_payment_id
+          USING ERRCODE = '22023';
+      END IF;
+
+      IF v_existing_source <> 'webhook'
+         AND NOT EXISTS (
+           SELECT 1
+           FROM public.payments p
+           WHERE p.payment_gateway_id = v_clean_payment_id
+         ) THEN
+        PERFORM set_config('uplegal.canonical_event_writer', '', true);
+        RAISE EXCEPTION 'cannot promote payment event without canonical payment evidence for payment_id=%', v_clean_payment_id
+          USING ERRCODE = '22023';
+      END IF;
+
+      IF v_existing_source <> 'webhook'
          OR COALESCE(v_existing_status, '') <> 'completed' THEN
         UPDATE public.payment_events
         SET amount = COALESCE(p_amount, amount),

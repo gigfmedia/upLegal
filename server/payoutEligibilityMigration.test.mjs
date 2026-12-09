@@ -126,11 +126,12 @@ async function insertEvent(db, {
   eventType = 'success',
   status = 'completed',
   source = 'webhook',
+  amount = null,
 } = {}) {
   await db.query(
-    `INSERT INTO public.payment_events (event_type, payment_id, status, metadata)
-     VALUES ($1,$2,$3,$4)`,
-    [eventType, paymentId, status, JSON.stringify({ source })]
+    `INSERT INTO public.payment_events (event_type, payment_id, status, amount, metadata)
+     VALUES ($1,$2,$3,$4,$5)`,
+    [eventType, paymentId, status, amount, JSON.stringify({ source })]
   );
 }
 
@@ -265,6 +266,139 @@ describe('FASE 2F — migración de elegibilidad de payout', { timeout: 60_000 }
       payout_eligible: true,
       confirmation_source: 'mercadopago_webhook',
     });
+  });
+
+  it('no promueve ni asocia un evento migration aunque exista un pago con el mismo monto', async () => {
+    const db = await createDatabase();
+    await db.exec(migration);
+    await db.exec(compatibility);
+    await insertPayment(db, {
+      id: HISTORICAL,
+      providerPaymentId: '123456789012',
+      amount: 77000,
+      platformFee: 17000,
+      lawyerAmount: 60000,
+    });
+    await insertEvent(db, {
+      paymentId: '123456789012',
+      source: 'migration',
+      amount: 77000,
+    });
+
+    const before = await db.query(
+      'SELECT id, status, amount, metadata FROM public.payment_events'
+    );
+    expect(before.rows).toHaveLength(1);
+    const eventId = before.rows[0].id;
+
+    await expect(
+      db.query(
+        `SELECT public.record_webhook_payment_event(
+           '123456789012', 77000, $1, NULL, '{"booking_id":"historical"}'::jsonb
+         )`,
+        [USER]
+      )
+    ).rejects.toThrow(/cannot promote migration payment event/);
+
+    const events = await db.query(
+      'SELECT id, status, amount, metadata FROM public.payment_events'
+    );
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0].id).toBe(eventId);
+    expect(events.rows[0].status).toBe('completed');
+    expect(Number(events.rows[0].amount)).toBe(77000);
+    expect(events.rows[0].metadata).toMatchObject({ source: 'migration' });
+    expect(events.rows[0].metadata).not.toHaveProperty('canonical_rpc');
+    expect(await payment(db, HISTORICAL)).toMatchObject({
+      payout_eligible: false,
+      confirmed_at: null,
+      confirmation_source: null,
+    });
+  });
+
+  it('rechaza un payment_id sin pago canónico y no modifica payments', async () => {
+    const db = await createDatabase();
+    await db.exec(migration);
+    await db.exec(compatibility);
+    await insertPayment(db, {
+      id: HISTORICAL,
+      providerPaymentId: 'mp_other',
+      amount: 77000,
+      platformFee: 17000,
+      lawyerAmount: 60000,
+    });
+    await insertEvent(db, {
+      paymentId: '123456789012',
+      source: 'PaymentSuccess',
+      amount: 77000,
+    });
+
+    await expect(
+      db.query(
+        `SELECT public.record_webhook_payment_event(
+           '123456789012', 77000, $1, NULL, '{"booking_id":"no-match"}'::jsonb
+         )`,
+        [USER]
+      )
+    ).rejects.toThrow(/without canonical payment evidence/);
+
+    expect(await payment(db, HISTORICAL)).toMatchObject({
+      payout_eligible: false,
+      confirmed_at: null,
+      confirmation_source: null,
+      payment_gateway_id: 'mp_other',
+    });
+    const events = await db.query(
+      'SELECT payment_id, status, amount, metadata FROM public.payment_events'
+    );
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]).toMatchObject({
+      payment_id: '123456789012',
+      status: 'completed',
+    });
+    expect(Number(events.rows[0].amount)).toBe(77000);
+    expect(events.rows[0].metadata).toMatchObject({ source: 'PaymentSuccess' });
+  });
+
+  it('un ID canónico numérico con pago coincidente sigue el flujo y no duplica', async () => {
+    const db = await createDatabase();
+    await db.exec(migration);
+    await db.exec(compatibility);
+    await insertPayment(db, { providerPaymentId: '123456789012' });
+
+    const call = () =>
+      db.query(
+        `SELECT public.record_webhook_payment_event(
+           '123456789012', 50000, $1, NULL, '{"booking_id":"canonical"}'::jsonb
+         ) AS id`,
+        [USER]
+      );
+
+    const first = await call();
+    const second = await call();
+
+    expect(second.rows[0].id).toBe(first.rows[0].id);
+    expect((await payment(db, PAYMENT))).toMatchObject({
+      payout_eligible: true,
+      confirmation_source: 'mercadopago_webhook',
+      payment_gateway_id: '123456789012',
+    });
+    const events = await db.query(
+      'SELECT id, payment_id, status, amount, metadata FROM public.payment_events'
+    );
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]).toMatchObject({
+      id: first.rows[0].id,
+      payment_id: '123456789012',
+      status: 'completed',
+    });
+    expect(Number(events.rows[0].amount)).toBe(50000);
+    expect(events.rows[0].metadata).toMatchObject({
+      source: 'webhook',
+      canonical_rpc: 'record_webhook_payment_event',
+      booking_id: 'canonical',
+    });
+    expect((await db.query('SELECT count(*)::int AS n FROM public.payments')).rows[0].n).toBe(1);
   });
 
   it('no confirma eventos migration ni eventos insertados fuera de service_role', async () => {
