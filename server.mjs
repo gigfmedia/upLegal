@@ -3325,6 +3325,67 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
 
       console.log('[webhook] step=booking_normalization status=ok user_id=' + (userId || 'null'));
 
+      // Track payment event.
+      // Persistir la evidencia canónica ANTES de marcar el pago o el booking como
+      // exitosos. Si el RPC falla, el handler responde 5xx sin confirmar cobros.
+      // Idempotencia a nivel DB: el UNIQUE partial index payment_events_success_payment_once
+      // garantiza una sola fila success por payment_id. Solo un conflicto con
+      // evidencia canónica existente se trata como duplicado benigno.
+      try {
+        const { error: paymentEventError } = await supabase.rpc('record_webhook_payment_event', {
+          p_payment_id: String(paymentId),
+          p_amount: payment.transaction_amount ?? null,
+          p_user_id: userId || null,
+          p_appointment_id: null,
+          p_metadata: {
+            payment_id: paymentId,
+            booking_id: bookingId,
+            source: 'webhook',
+            user_email: userEmail || null
+          },
+        });
+
+        if (paymentEventError) {
+          // Solo una unique violation provocada POR el índice de idempotencia es un
+          // duplicado benigno. Cualquier otra cosa (network, permisos, RLS, schema,
+          // otra constraint) se propaga como error real.
+          const isIdempotencyConflict =
+            paymentEventError.code === '23505' &&
+            (paymentEventError.message || '').indexOf('payment_events_success_payment_once') !== -1;
+
+          if (isIdempotencyConflict) {
+            if (!(await hasCanonicalWebhookSuccessEvent(paymentId))) {
+              throw new Error(
+                'payment_events success conflict without canonical webhook evidence ' +
+                'payment_id=' + paymentId + ' booking_id=' + bookingId
+              );
+            }
+            console.log(
+              '[webhook] step=payment_event status=already_exists event=duplicate_payment_event ' +
+              'payment_id=' + paymentId + ' booking_id=' + bookingId +
+              ' sqlstate=23505 constraint=payment_events_success_payment_once'
+            );
+          } else {
+            throw paymentEventError;
+          }
+        }
+      } catch (trackingError) {
+        console.error('[webhook] step=payment_event error=payment_event', trackingError);
+        // R1: solo el conflicto reconocido por payment_events_success_payment_once
+        // con evidencia canónica existente es un duplicado benigno. Un fallo real
+        // al persistir el evento se propaga: el catch del webhook responde 5xx y el
+        // reintento del proveedor completa la persistencia pendiente vía recovery.
+        const isR1IdempotencyConflict =
+          trackingError?.code === '23505' &&
+          (trackingError?.message || '').indexOf('payment_events_success_payment_once') !== -1;
+        if (!isR1IdempotencyConflict) {
+          throw trackingError;
+        }
+        if (!(await hasCanonicalWebhookSuccessEvent(paymentId))) {
+          throw trackingError;
+        }
+      }
+
       // FASE 3B/4B-3 C12: Payment accounting — usa snapshot, no settings actuales
       const ledgerExpectedTotal = Number(booking.price);
       try {
@@ -3400,67 +3461,6 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
       }
 
       const shouldCreateAppointment = booking.requires_meeting !== false;
-
-      // Track payment event.
-      // Idempotencia a nivel DB: el UNIQUE partial index payment_events_success_payment_once
-      // garantiza una sola fila success por payment_id. Un redelivery que haya superado
-      // el SELECT previo y el claim atómico de booking llegará aquí y fallará con 23505.
-      // Solo se trata como duplicado benigno si el evento existente es canónico
-      // (source=webhook); un evento legacy no canónico se propaga como error real.
-      try {
-        const { error: paymentEventError } = await supabase.rpc('record_webhook_payment_event', {
-          p_payment_id: String(paymentId),
-          p_amount: payment.transaction_amount ?? null,
-          p_user_id: userId || null,
-          p_appointment_id: null,
-          p_metadata: {
-            payment_id: paymentId,
-            booking_id: bookingId,
-            source: 'webhook',
-            user_email: userEmail || null
-          },
-        });
-
-        if (paymentEventError) {
-          // Solo una unique violation provocada POR el índice de idempotencia es un
-          // duplicado benigno. Cualquier otra cosa (network, permisos, RLS, schema,
-          // otra constraint) se propaga como error real.
-          const isIdempotencyConflict =
-            paymentEventError.code === '23505' &&
-            (paymentEventError.message || '').indexOf('payment_events_success_payment_once') !== -1;
-
-          if (isIdempotencyConflict) {
-            if (!(await hasCanonicalWebhookSuccessEvent(paymentId))) {
-              throw new Error(
-                'payment_events success conflict without canonical webhook evidence ' +
-                'payment_id=' + paymentId + ' booking_id=' + bookingId
-              );
-            }
-            console.log(
-              '[webhook] step=payment_event status=already_exists event=duplicate_payment_event ' +
-              'payment_id=' + paymentId + ' booking_id=' + bookingId +
-              ' sqlstate=23505 constraint=payment_events_success_payment_once'
-            );
-          } else {
-            throw paymentEventError;
-          }
-        }
-      } catch (trackingError) {
-        console.error('[webhook] step=booking_normalization error=payment_event', trackingError);
-        // R1: solo el conflicto reconocido por payment_events_success_payment_once
-        // con evidencia canónica existente es un duplicado benigno. Un fallo real
-        // al persistir el evento se propaga: el catch del webhook responde 5xx y el
-        // reintento del proveedor completa la persistencia pendiente vía recovery.
-        const isR1IdempotencyConflict =
-          trackingError?.code === '23505' &&
-          (trackingError?.message || '').indexOf('payment_events_success_payment_once') !== -1;
-        if (!isR1IdempotencyConflict) {
-          throw trackingError;
-        }
-        if (!(await hasCanonicalWebhookSuccessEvent(paymentId))) {
-          throw trackingError;
-        }
-      }
 
       // STEP 4: Appointment creation (only when the service requires a meeting)
       console.log('[webhook] step=appointment_creation booking_id=' + bookingId + ' requires_meeting=' + shouldCreateAppointment);

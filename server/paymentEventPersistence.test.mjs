@@ -117,6 +117,32 @@ function createDb({ seedBookings = null, runningPaymentEvents = [] } = {}) {
     );
 
     if (existing) {
+      const existingSource = existing.metadata?.source || '';
+
+      if (existingSource === 'migration') {
+        return {
+          error: {
+            code: '22023',
+            message: `cannot promote migration payment event for payment_id=${paymentId}`,
+          },
+        };
+      }
+
+      const hasCanonicalPaymentEvidence = state.payments.some(
+        (p) =>
+          p.payment_gateway_id === paymentId ||
+          p.metadata?.provider_payment_id === paymentId
+      );
+
+      if (existingSource !== 'webhook' && !hasCanonicalPaymentEvidence) {
+        return {
+          error: {
+            code: '22023',
+            message: `cannot promote payment event without canonical payment evidence for payment_id=${paymentId}`,
+          },
+        };
+      }
+
       const existingIsCanonical =
         existing.status === 'completed' &&
         existing.metadata &&
@@ -527,6 +553,17 @@ describe('R1 — payment_events.success: el handler REAL del webhook', () => {
       metadata: { payment_id: PID, source: 'PaymentSuccess' },
     };
     const db = createDb({ seedBookings: baseBooking(), runningPaymentEvents: [legacyEvent] });
+    db.state.payments.push({
+      id: 'pay_legacy',
+      booking_id: BID,
+      lawyer_id: LID,
+      status: 'succeeded',
+      currency: 'CLP',
+      amount: 41000,
+      lawyer_amount: 32800,
+      payment_gateway_id: PID,
+      metadata: { provider: 'mercadopago', provider_payment_id: PID },
+    });
     const h = buildHarness({ db });
 
     const res = await h.deliver();
@@ -546,20 +583,79 @@ describe('R1 — payment_events.success: el handler REAL del webhook', () => {
       canonical_rpc: 'record_webhook_payment_event',
     });
     expect(h.state.payment_events.some((e) => e.metadata.source === 'PaymentSuccess')).toBe(false);
+    expect(h.state.payments).toHaveLength(1);
+    expect(h.state.counters.paymentsInsert).toBe(0);
     expect(h.state.bookings.get(BID)).toMatchObject({ status: 'confirmed', payment_id: PID });
     expect(h.state.appointments).toHaveLength(1);
     expect(h.state.calls.emails).toHaveLength(3);
   });
 
-  it('un error real al insertar payment_events.success NO se silencia: respuesta 500', async () => {
+  it('un success legacy sin evidencia de pago canónico no se promueve: 500 y sin escrituras de éxito', async () => {
+    const legacyEvent = {
+      id: 'pe_legacy_no_evidence',
+      event_type: 'success',
+      payment_id: PID,
+      status: 'completed',
+      amount: 45000,
+      metadata: { payment_id: PID, source: 'PaymentSuccess' },
+    };
+    const db = createDb({ seedBookings: baseBooking(), runningPaymentEvents: [legacyEvent] });
+    const h = buildHarness({ db });
+
+    const res = await h.deliver();
+
+    expect(res.statusCode).toBe(500);
+    expect(h.state.calls.rpc).toHaveLength(1);
+    expect(h.state.payments).toHaveLength(0);
+    expect(h.state.bookings.get(BID)).toMatchObject({ status: 'pending', payment_id: PID });
+    const successes = h.state.payment_events.filter((e) => e.event_type === 'success');
+    expect(successes).toHaveLength(1);
+    expect(successes[0].id).toBe('pe_legacy_no_evidence');
+    expect(successes[0].metadata.source).toBe('PaymentSuccess');
+    expect(h.state.appointments).toHaveLength(0);
+    expect(h.state.calls.emails).toHaveLength(0);
+  });
+
+  it('un success source=migration no se promueve y no marca pago ni booking como exitosos', async () => {
+    const migrationEvent = {
+      id: 'pe_migration',
+      event_type: 'success',
+      payment_id: PID,
+      status: 'completed',
+      amount: 45000,
+      metadata: { payment_id: PID, source: 'migration' },
+    };
+    const db = createDb({ seedBookings: baseBooking(), runningPaymentEvents: [migrationEvent] });
+    const h = buildHarness({ db });
+
+    const res = await h.deliver();
+
+    expect(res.statusCode).toBe(500);
+    expect(h.state.calls.rpc).toHaveLength(1);
+    expect(h.state.payments).toHaveLength(0);
+    expect(h.state.bookings.get(BID)).toMatchObject({ status: 'pending', payment_id: PID });
+    expect(h.state.bookings.get(BID).status).not.toBe('confirmed');
+    const successes = h.state.payment_events.filter((e) => e.event_type === 'success');
+    expect(successes).toHaveLength(1);
+    expect(successes[0].id).toBe('pe_migration');
+    expect(successes[0].status).toBe('completed');
+    expect(successes[0].amount).toBe(45000);
+    expect(successes[0].metadata.source).toBe('migration');
+    expect(h.state.appointments).toHaveLength(0);
+    expect(h.state.calls.emails).toHaveLength(0);
+  });
+
+  it('un error real al persistir payment_events.success NO se silencia: respuesta 500 sin pago exitoso', async () => {
     const db = createDb({ seedBookings: baseBooking() });
     db.state.config.eventsInsertFailure = { code: 'XX999', message: 'connection reset while writing payment_events' };
     const h = buildHarness({ db });
     const res = await h.deliver();
     expect(res.statusCode).toBe(500);
-    // payments y confirmación sí ocurrieron antes del fallo (estado parcial)
-    expect(h.state.payments).toHaveLength(1);
-    expect(h.state.bookings.get(BID)).toMatchObject({ status: 'confirmed', payment_id: PID });
+    expect(h.state.calls.rpc).toHaveLength(1);
+    // el RPC corre antes de las escrituras de éxito: no hay payments ni booking confirmado
+    expect(h.state.payments).toHaveLength(0);
+    expect(h.state.bookings.get(BID)).toMatchObject({ status: 'pending', payment_id: PID });
+    expect(h.state.bookings.get(BID).status).not.toBe('confirmed');
     // el success NO quedó persistido: la respuesta no es un falso 200
     expect(h.state.payment_events.filter((e) => e.event_type === 'success')).toHaveLength(0);
     // flow abortado: no había citas ni correos para ese intento
@@ -628,14 +724,16 @@ describe('FASE 2B — webhook fail-closed y validación server-side', () => {
     const res = await h.deliver({ headers: {} });
     expect(res.statusCode).toBe(401);
     expect(h.state.calls.mp).toHaveLength(0);
+    expect(h.state.calls.rpc).toHaveLength(0);
     expect(h.state.bookings.get(BID)).toMatchObject({ payment_id: null, status: 'pending' });
   });
 
-  it('rechaza firma inválida (401) sin consultar Mercado Pago', async () => {
+  it('rechaza firma inválida (401) sin consultar Mercado Pago ni invocar el RPC', async () => {
     const h = buildHarness({ db: createDb({ seedBookings: baseBooking() }) });
     const res = await h.deliver({ signature: 'ts=1700000000,v1=deadbeef' });
     expect(res.statusCode).toBe(401);
     expect(h.state.calls.mp).toHaveLength(0);
+    expect(h.state.calls.rpc).toHaveLength(0);
   });
 
   it('rechaza header malformado (401)', async () => {
@@ -643,6 +741,7 @@ describe('FASE 2B — webhook fail-closed y validación server-side', () => {
     const res = await h.deliver({ signature: 'not-a-signature-header' });
     expect(res.statusCode).toBe(401);
     expect(h.state.calls.mp).toHaveLength(0);
+    expect(h.state.calls.rpc).toHaveLength(0);
   });
 
   it('sin MERCADOPAGO_WEBHOOK_SECRET falla cerrado (500)', async () => {
@@ -653,6 +752,7 @@ describe('FASE 2B — webhook fail-closed y validación server-side', () => {
     const res = await h.deliver();
     expect(res.statusCode).toBe(500);
     expect(h.state.calls.mp).toHaveLength(0);
+    expect(h.state.calls.rpc).toHaveLength(0);
     expect(h.state.bookings.get(BID)).toMatchObject({ payment_id: null });
   });
 
