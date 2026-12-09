@@ -6,7 +6,6 @@ import { CheckCircle, ArrowLeft, Scale } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { toast } from "@/hooks/use-toast";
 import Header from "@/components/Header";
-import { logPaymentEvent } from "@/utils/paymentLogger";
 import { LEGAL_ENTITY_CONTACT_EMAIL, LEGAL_ENTITY_NAME, LEGAL_ENTITY_RUT } from "@/lib/legalEntity";
 
 interface PaymentDetails {
@@ -30,7 +29,7 @@ interface AppointmentData {
 export default function PaymentSuccess() {
   const [searchParams] = useSearchParams();
   const [isVerified, setIsVerified] = useState(false);
-  const [paymentDetails, setPaymentDetails] = useState<any>(null);
+  const [paymentDetails, setPaymentDetails] = useState<PaymentDetails | null>(null);
   const [appointmentData, setAppointmentData] = useState<AppointmentData | null>(null);
   
   // MercadoPago parameters
@@ -82,17 +81,8 @@ export default function PaymentSuccess() {
           }
         }
 
-        // Log payment outcome
-        await logPaymentEvent({
-          event_type: data.status === 'approved' ? 'success' : (data.status === 'pending' ? 'pending' : 'failure'),
-          appointment_id: appointmentId || undefined,
-          payment_id: paymentId || undefined,
-          status: data.status,
-          metadata: {
-            source: 'PaymentSuccess',
-            verification_data: data
-          }
-        });
+        // Note: Payment events are now exclusively inserted by the server-side webhook
+        // to ensure canonical evidence. Client-side logging has been removed.
       } catch (error) {
         if (error instanceof Error) {
           console.error('Error in payment verification:', error.message);

@@ -4,7 +4,6 @@ import { PaymentFailure as PaymentFailureComponent } from '@/components/payment/
 import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/contexts/AuthContext/clean/useAuth';
 import Header from '@/components/Header';
-import { logPaymentEvent } from '@/utils/paymentLogger';
 import { useToast } from '@/hooks/use-toast';
 
 export default function PaymentFailure() {
@@ -16,19 +15,6 @@ export default function PaymentFailure() {
 
   const quoteRequestId = searchParams.get('type') === 'quote' ? searchParams.get('id') : null;
   const lawyerSlug = searchParams.get('lawyer');
-
-  useState(() => {
-    const appointmentId = searchParams.get('appointmentId') || searchParams.get('booking_id');
-    logPaymentEvent({
-      event_type: 'failure',
-      appointment_id: appointmentId || undefined,
-      status: 'failed',
-      metadata: {
-        source: 'PaymentFailure',
-        params: Object.fromEntries(searchParams.entries())
-      }
-    });
-  });
 
   const handleBack = () => {
     if (lawyerSlug) {

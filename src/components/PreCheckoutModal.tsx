@@ -9,7 +9,6 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, ShieldCheck, Star } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { logPaymentEvent } from '@/utils/paymentLogger';
 import { supabase } from '@/lib/supabaseClient';
 import { posthog } from '@/lib/posthogLoader';
 import { LEGAL_ENTITY_CONTACT_EMAIL, LEGAL_ENTITY_NAME, LEGAL_ENTITY_RUT } from '@/lib/legalEntity';
@@ -233,17 +232,6 @@ export default function PreCheckoutModal({ isOpen, onClose, checkoutData, onSlot
       if (data.lead_id) sessionStorage.setItem('pending_lead_id', data.lead_id);
 
       if (data.payment_link) {
-        await logPaymentEvent({
-          event_type: 'started',
-          appointment_id: data.booking_id,
-          amount: checkoutData.price,
-          metadata: {
-            lawyer_id: checkoutData.lawyer_id,
-            source: isService ? 'ServicePreCheckoutModal' : 'PreCheckoutModal',
-            booking_type: checkoutData.type,
-          },
-        });
-
         const { trackBeginCheckout } = await import('@/lib/bookingFunnel');
         trackBeginCheckout({
           booking_id: data.booking_id,

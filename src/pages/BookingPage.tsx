@@ -17,7 +17,6 @@ import PreCheckoutModal from '@/components/PreCheckoutModal';
 import Header from '@/components/Header';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { logPaymentEvent } from '@/utils/paymentLogger';
 import { PaymentMethods } from '@/components/MercadoPagoBadge';
 import { useFeatureFlagVariantKey } from '@posthog/react';
 import posthog from 'posthog-js';
@@ -660,19 +659,6 @@ export default function BookingPage() {
 
       // Redirect to MercadoPago payment
       if (data.payment_link) {
-        // Log payment started event
-        await logPaymentEvent({
-          event_type: 'started',
-          user_id: user?.id,
-          appointment_id: data.booking_id,
-          amount: totalPrice,
-          metadata: {
-            lawyer_id: lawyer.user_id,
-            duration,
-            source: 'BookingPage'
-          }
-        });
-
         // F6 begin_checkout — canonical, solo con preference válida.
         // FASE 1C: vía única trackBeginCheckout (GA4+PostHog). Se elimina el
         // gtag manual legacy que duplicaba `begin_checkout` en GA4 y además
