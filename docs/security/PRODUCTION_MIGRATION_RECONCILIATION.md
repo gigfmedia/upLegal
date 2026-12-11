@@ -1,19 +1,128 @@
 # Production Migration Reconciliation — LegalUp
 
 **Clasificación:** interno y confidencial<br>
-**Fecha:** 8 de diciembre de 2026<br>
+**Fecha:** 8 de diciembre de 2026 (auditoría original); actualización Phase 2F: 9 de diciembre de 2026; forward JWT preparada: 10 de diciembre de 2026; **ventana de aplicación autorizada: 10 de diciembre de 2026 (UTC-3)**<br>
 **Proyecto:** `lgxsfmvyjctxehwslvyw` (`us-west-1`, PostgreSQL 17.4.1.054)<br>
-**Rama de trabajo:** `fix/prospecting-reliability-phase-2`<br>
-**Alcance:** inventario verificable de las 124 migraciones locales contra el ledger histórico de 119 filas de `supabase_migrations.schema_migrations`<br>
-**Modo:** auditoría read-only. **No se aplicaron migraciones, no se modificaron datos, policies, roles, grants ni credenciales.**
+**Rama de trabajo:** `fix/prospecting-reliability-phase-2` → `main` (`f0f48dd` desplegado)<br>
+**Alcance:** snapshot original de 124 migraciones locales contra 119 filas del ledger; **§0 actualiza Phase 2F y el cierre de las ocho versiones pendientes** contra el ledger real y el catálogo verificado el 10 de diciembre de 2026. El árbol local tiene **131** migraciones y el ledger remoto **131** filas; B1.1, gateway, forward JWT, enforcement, ACL y payout v2/v3/v4 están **aplicadas y registradas**.<br>
+**Modo:** auditoría read-only original; la §0.5 documenta la ventana de aplicación autorizada. No se modificaron datos históricos de pagos, no se hizo backfill, no se activaron payouts y no se desplegó el Edge de payouts.
 
-> **Veredicto: `BLOCKED — INCOMPLETE EVIDENCE`.**
+> **Veredicto original (8 dic): `BLOCKED — INCOMPLETE EVIDENCE`.**
 >
-> El inventario de archivos locales está completo (124/124) y la comparación de versiones/nombres está cerrada, pero la evidencia no es reproducible con el rol auditor: no existe `/tmp/uplegal-auditor-password`, `$HOME/.pgpass` ni `$HOME/.pg_service.conf`; las variables `PG*`/`SUPABASE_DB_PASSWORD`/`SUPABASE_ACCESS_TOKEN` están unset; no hay `psql` ni `pg_isready`; y `SET LOCAL ROLE legalup_migration_auditor` falla con `42501`. Las lecturas de ledger/catálogo se hicieron mediante Supabase MCP administrativo read-only y se conservan como evidencia histórica, no como verificación del auditor. Además, 8 archivos locales son de 0 bytes y no tuvieron versión no vacía en Git ni en otros worktrees; varios objetos declarados en ledger no existen o están parcialmente presentes; B1.1 está fusionado en código pero no aplicado; y los 5 eventos `success` no tienen relación canónica con los 5 pagos. **No se declara producción READY.**
+> La evidencia original no era reproducible con el rol auditor: no existe `/tmp/uplegal-auditor-password`, `$HOME/.pgpass` ni `$HOME/.pg_service.conf`; las variables `PG*`/`SUPABASE_DB_PASSWORD`/`SUPABASE_ACCESS_TOKEN` están unset; no hay `psql` ni `pg_isready`; y `SET LOCAL ROLE legalup_migration_auditor` falla con `42501`. Las lecturas iniciales de ledger/catálogo se hicieron mediante Supabase MCP administrativo read-only. Además, 8 archivos locales son de 0 bytes; B1.1 estaba fusionado en código pero no aplicado; y los 5 eventos `success` no tienen relación canónica con los 5 pagos.
+>
+> **Preflight Phase 2F (9 dic): foto histórica.** El ledger real confirmaba `20261125100000` aplicada con drift de statements, `20261125120000` aplicada y `20261127120000` aplicada. En ese momento seguían pendientes `20261125090000`, `20261125110000` y `20261128120000`; la ventana del 10 dic las resolvió. **No reaplicar ninguna versión registrada.** Leer §0.5 como fuente de verdad.
+>
+> **Ejecución autorizada (10 dic): CERRADA.** Se aplicaron y registraron, con backup lógico previo y validación por catálogo: `20261113000000` (B1.1), `20261125110000` (gateway), `20261210120000` (forward JWT), `20261128120000` (enforcement), `20261204120000` (ACL) y la serie payout `20261130120000`→`20261201120000`→`20261202120000`. `20261125090000` se reconcilió como **SUPERSEDED_BY_FORWARD** y su fila de ledger se reparó sin reejecutarla. Ledger remoto: **131** filas; `supabase migration list` muestra Local=Remote en las 131 versiones. **No se usó `db push`.**
+>
+> **Preflight read-only y corrección local (10 dic):** el catálogo real de `payment_events` tiene exactamente 7 policies permissive (6 legacy + `Service role can manage payment events`), sin policies desconocidas. Se corrigió el loop para retirar **solo los seis nombres autorizados**; una policy desconocida basada en `profiles` ya no se elimina por expresión y hace abortar el postcheck. `security_platform_admin()` usa `app_metadata.role`; producción tiene 1 admin activo con ese claim (sin exponer identidad ni token). La auditoría funcional no encontró dependencia legítima de la auto-lectura: los dashboards admin leen todos los eventos y quedan cubiertos por la nueva policy JWT.
+
+---
+
+## 0. Actualización Phase 2F — estado real de producción
+
+**Fuente:** preflight read-only de `lgxsfmvyjctxehwslvyw` (`us-west-1`, PostgreSQL 17.4.1.054) y ventana de aplicación autorizada del 10 de diciembre de 2026. La ventana aplicó SQL con transacciones explícitas, usó backup lógico previo y registró cada versión con `migration repair`; no se usó `db push`.
+
+### 0.1 Ledger Phase 2F
+
+| Migración | Estado real | Evidencia verificada |
+|---|---|---|
+| `20261125100000_phase2f_payment_events_privilege_hotfix.sql` | **APPLIED_WITH_STATEMENT_DRIFT** | Fila en ledger. Privilegios efectivos aplicados: `authenticated` solo `SELECT` en `payment_events`; `anon`/`PUBLIC` sin privilegios; `payments` sin `TRUNCATE` para `anon`/`authenticated`. El archivo local actual exige `security_platform_admin()`, pero la fila histórica se aplicó sobre policies legacy basadas en `profiles.user_id`; `migration list` solo compara versiones, no statements. **No reaplicar.** |
+| `20261125120000_phase2f_payout_eligibility.sql` | **APPLIED** | Fila en ledger y objetos presentes: `confirmed_at`, `confirmation_source`, `payout_eligible` (`NOT NULL DEFAULT false`), `payments_payout_eligible_guard` (`CHECK ... NOT VALID`), `payments_payout_queue_idx` y funciones/triggers de elegibilidad. Sin backfill. |
+| `20261127120000_phase2f_integrity_compatibility.sql` | **APPLIED** | Fila en ledger y objetos presentes: `record_webhook_payment_event` (`SECURITY DEFINER`, solo `service_role`), `zz_reconcile_payment_confirmation` (`SECURITY DEFINER`, `FOR UPDATE`), guards de fuente canónica e índice `payment_events_success_payment_once`. Producción usa `trim`, el archivo local `btrim`; equivalente funcional. |
+| `20261125090000_phase2f_payment_events_jwt_admin_policy.sql` | **SUPERSEDED_BY_FORWARD / LEDGER REPAIRED** | Sin replay out-of-order. Sus efectos (retiro de policies legacy basadas en `profiles` y creación de `payment_events_admin_select`) están presentes por la forward. Se registró en el ledger con `migration repair --status applied` tras verificar equivalencia funcional. |
+| `20261125110000_payments_payment_gateway_id.sql` | **APPLIED** | Archivo idempotente aplicado; `payments.payment_gateway_id` sigue `text` y tiene el comentario de Phase 2F. No hubo backfill. Índice único btrim agregado después por v4. |
+| `20261128120000_phase2f_integrity_enforcement.sql` | **APPLIED** | `payment_events_success_source_guard` (`NOT VALID`), trigger de inmutabilidad, índice `payment_events_success_webhook_idx` y trigger de evidencia canónica en `payments` presentes. `service_role` quedó reducido por `20261204120000`. |
+| `20261210120000_phase2f_forward_jwt_admin_policy.sql` | **APPLIED** | Fila en ledger. `payment_events` tiene exactamente **2 policies**: `Service role can manage payment events` y `payment_events_admin_select`; las seis legacy ya no existen. Verificado en vivo: `authenticated` sin JWT ve 0 filas; `service_role` ve 103. |
+| `20261113000000_services_b1_1_orders_rls_storage.sql` | **APPLIED** | 10 tablas `service_order_*`, 10 policies, 10 funciones, RLS en las 10 tablas y buckets `service-documents`/`service-payment-proofs` creados. Test local de migración incluido en la corrida de 165 tests. |
+| `20261130120000_payout_claim_transactional.sql` | **APPLIED** | `payout_claims` creado, `payments.payout_claim_id`, `payout_logs.claim_execution_id` y RPCs base instaladas. Tablas de claims vacías; sin ejecutar payouts. |
+| `20261201120000_payout_claim_recovery_exclusivity.sql` | **APPLIED** | `payout_claim_payments`, RPCs v2 (`claim_payout_batch`, `begin_payout_transfer`, `finalize_payout_claim`, `recover_payout_claims`) y helper de claim key presentes. |
+| `20261202120000_payout_gateway_uniqueness_and_immutability.sql` | **APPLIED** | Índice único `payments_payment_gateway_id_unique` sobre `btrim(payment_gateway_id)`; triggers de inmutabilidad de claims/bridge; `service_role` solo `SELECT` en `payout_claims` y `payout_claim_payments`; 0 duplicados previos. |
+| `20261204120000_phase2f_production_acl_reconciliation.sql` | **APPLIED** | ACL final de `payment_events`: `authenticated=SELECT`; `service_role=INSERT,SELECT`; `postgres` conserva administración. Auto-lectura retirada. |
+
+**Cierre de ledger:** las ocho versiones pendientes y la forward quedaron registradas. `supabase migration list` muestra Local=Remote en las **131** versiones; `supabase_migrations.schema_migrations` tiene **131** filas.
+
+### 0.2 Causa del drift
+
+Causa **D**: los statements de una misma versión fueron editados después de aplicarse. `supabase migration list` compara versión/fecha, no el contenido; por eso `20261125100000` figura aplicada aunque el archivo actual ya no coincida con los statements históricos. No es evidencia de reaplicación ni de que los privilegios actuales sean incorrectos: los grants/RLS observados sí corresponden al efecto buscado.
+
+### 0.3 Decisión y recomendación
+
+1. **Phase 2F-0/2F-1/2F-2a permanecen aplicadas.** `20261125100000`, `20261125120000` y `20261127120000` no se reejecutaron; el drift de statements del hotfix sigue documentado.
+2. **`20261125090000` quedó superada por la forward.** No se reejecutó. La forward `20261210120000` se aplicó, verificó y registró; la fila histórica se reparó como aplicada por equivalencia funcional.
+3. **`20261125110000` aplicada como no-op idempotente.** La columna ya existía y quedó comentada; no hubo backfill.
+4. **Enforcement y ACL aplicados.** `20261128120000` y `20261204120000` se ejecutaron con transacción y backup; `service_role` quedó con `INSERT,SELECT` y sin `UPDATE/DELETE/TRUNCATE` en `payment_events`.
+5. **Serie payout v2/v3/v4 aplicada con payouts apagados.** `20261130120000`, `20261201120000` y `20261202120000` están en ledger; no se ejecutó ninguna transferencia ni se activó el cron.
+6. **B1.1 aplicada como carril independiente.** `20261113000000` creó las 10 tablas, policies, funciones y buckets, con RLS habilitado.
+7. **Invariantes que se mantienen:** `weekly-payouts` suspendido; payouts automáticos y manuales deshabilitados; sin backfill de pagos históricos; los cinco pagos existentes no se modificaron; `payout_eligible=false` para históricos.
+
+### 0.4 Preflight read-only de `payment_events` (10 dic 2026)
+
+**Método:** `supabase db query --linked` con consultas `SELECT`/catálogo dentro de `begin read only`. `current_user=postgres`, `transaction_read_only=on`; no se ejecutó DDL/DML. Limitación: lectura administrativa, no con el rol auditor dedicado; no se imprimieron credenciales ni tokens. Proyecto `lgxsfmvyjctxehwslvyw` (`upLegal`), `us-west-1`, PostgreSQL `17.4.1.054`, estado `ACTIVE_HEALTHY`.
+
+**Inventario real:** `public.payment_events` tiene exactamente **7 policies, todas permissive**, sin policies adicionales ni desconocidas.
+
+| Policy | Cmd | Roles | USING | WITH CHECK |
+|---|---|---|---|---|
+| `Admins can view all payment events` | SELECT | `authenticated` | `EXISTS (SELECT 1 FROM profiles WHERE profiles.id = auth.uid() AND profiles.role = 'admin')` | — |
+| `Authenticated users can insert payment events` | INSERT | `PUBLIC` | — | `auth.role() = 'service_role' OR auth.uid() IS NOT NULL` |
+| `Enable insert for admins` | INSERT | `authenticated` | — | `EXISTS (SELECT 1 FROM profiles WHERE profiles.id = auth.uid() AND profiles.role = 'admin')` |
+| `Enable insert for authenticated users` | INSERT | `authenticated` | — | `true` |
+| `Enable select for admins v2` | SELECT | `authenticated` | `EXISTS (SELECT 1 FROM profiles WHERE profiles.user_id = auth.uid() AND profiles.role = 'admin')` | — |
+| `Service role can manage payment events` | ALL | `service_role` | `true` | `true` |
+| `Users can view their own payment events` | SELECT | `PUBLIC` | `auth.uid() = user_id` | — |
+
+Hallazgos del preflight:
+
+- La expresión real de `Authenticated users can insert payment events` es `auth.role() = 'service_role' OR auth.uid() IS NOT NULL`, no `true`. Sigue siendo inerte por la ACL cliente; la documentación previa queda corregida.
+- `public.security_platform_admin()` es `STABLE`, no `SECURITY DEFINER`, retorna `boolean`, usa `SET search_path = ''` y evalúa `auth.jwt()->'app_metadata'->>'role' IN ('admin','superadmin')`. `auth.jwt()` lee `request.jwt.claim`/`request.jwt.claims`; `app_metadata` se alimenta de `auth.users.raw_app_meta_data`.
+- `security_platform_admin()` tiene `EXECUTE` para `anon`, `authenticated` y `service_role`. La migración exige `EXECUTE` para `authenticated`; los otros grants no son bloqueantes porque la función no es definer y su `search_path` está vacío.
+- Administración verificable sin exponer identidad ni token: 55 usuarios, 1 con `raw_app_meta_data.role='admin'`, 0 `superadmin`, activo y confirmado, con login reciente. La verificación final de un JWT concreto queda para la ventana autorizada; no se acuñó ni decodificó ningún token en el preflight.
+- ACL efectiva: `authenticated` solo `SELECT`; `anon` y `PUBLIC` sin privilegios; `service_role` conserva todos los privilegios, incluidos `UPDATE`/`DELETE`/`TRUNCATE`. Coincide con el estado documentado y la forward no cambia grants.
+- Ledger (preflight): `20261125100000`, `20261125120000` y `20261127120000` aplicadas; `20261125090000`, `20261125110000`, `20261128120000` y `20261210120000` ausentes en ese momento. La ventana posterior las resolvió; ver §0.5.
+
+**Auditoría funcional de la auto-lectura:** no se encontró un flujo legítimo de usuario autenticado no-admin que lea `payment_events`.
+
+- Los únicos SELECT reales desde cliente autenticado son dashboards admin: `src/pages/admin/FunnelDashboard.tsx:155` y `src/pages/admin/analytics.tsx:208`. Leen todos los eventos y dependen de la nueva policy `payment_events_admin_select` / `security_platform_admin()`, no de `Users can view their own payment events`.
+- Los accesos de servidor usan `service_role`: `server.mjs:1824`, `server.mjs:2765` y `server.mjs:3085`.
+- `src/lib/analytics.ts:30` (`trackPaymentEvent`) es un INSERT cliente sin referencias en el repositorio; ya está bloqueado por la ACL y no afecta la decisión sobre SELECT.
+- Los historiales de pago de usuario usan otras tablas: `src/services/paymentService.ts:83` y `src/pages/UserDashboard.tsx:397` leen `payments`; `src/hooks/useProPaymentHistory.ts:38` lee `pro_subscription_payments`.
+- No hay vistas, RPC ni Edge Functions que expongan una lectura propia de `payment_events`; las funciones internas son `SECURITY DEFINER`/trigger o de `service_role`.
+- Conclusión: retirar `Users can view their own payment events` no rompe ningún flujo identificado en el repositorio. Riesgo residual: clientes externos al repo o un admin sin `app_metadata.role` podrían dejar de leer; el primero no es verificable localmente y el segundo queda cubierto por el preflight de administrador.
+
+**Corrección local aplicada:** el loop ya no usa `ILIKE '%profiles%'`; solo retira los seis nombres exactos. Una policy desconocida basada en `profiles` permanece y el postcheck aborta/revierte. El test específico pasa **11/11**; la suite Phase 2F local pasa **38 passed / 11 skipped**, con PostgreSQL 17 omitido por falta de Docker.
+
+**Limitaciones pendientes:** no se ejecutó PostgreSQL 17 real ni staging; no se verificó un JWT de administrador en vivo; la lectura de producción fue administrativa read-only, no con el rol auditor dedicado. La ventana posterior cubrió backup, aplicación y verificación de catálogo; la validación con JWT admin real sigue siendo una prueba de aceptación separada.
+
+### 0.5 Ventana de aplicación autorizada (10 dic 2026)
+
+**Backup previo:** snapshot lógico verificado en `/var/folders/0t/kvfnpv8s3hjfcq1_p8kn7blh0000gn/T/opencode/legalup-prod-backups/pre_write_snapshot.json` (79,807 bytes; SHA-256 `d95707367ece151c2ef8e39507b862ae042b7e1cb913c5e4965e5b4df3b695d7`). Contiene PII; no se commiteó ni se imprimió. `supabase backups list` no mostró backups físicos; no hay `pg_dump`/`psql`/Docker en el host.
+
+**Método:** se aplicó cada archivo con `supabase db query --linked --file`, usando transacciones explícitas (`BEGIN/COMMIT`) ya presentes o wrapper transaccional para la v2. Se registró cada versión con `supabase migration repair --linked --status applied`. No se usó `db push`.
+
+| Versión | Acción | Verificación |
+|---|---|---|
+| `20261113000000` | Ejecutada | 10 tablas, 10 policies, 10 funciones, RLS en 10 tablas, 2 buckets privados. |
+| `20261125110000` | Ejecutada | `payment_gateway_id` `text` + comentario Phase 2F. |
+| `20261125090000` | Solo ledger | Efectos ya presentes por la forward; no replay. |
+| `20261128120000` | Ejecutada | Guard `NOT VALID`, inmutabilidad, índice webhook, trigger canónico en `payments`. |
+| `20261204120000` | Ejecutada | `payment_events`: `authenticated=SELECT`, `service_role=INSERT,SELECT`. |
+| `20261130120000` | Ejecutada | `payout_claims`, columnas de enlace y RPCs base. |
+| `20261201120000` | Ejecutada | `payout_claim_payments`, RPCs v2 y recuperación. |
+| `20261202120000` | Ejecutada | Índice único btrim, triggers de inmutabilidad, ACL mínima de claims. |
+| `20261210120000` | Ejecutada | 2 policies finales; 6 legacy ausentes; `authenticated` sin JWT ve 0; `service_role` ve 103. |
+
+**Validación local previa:** 8 archivos de test de migración Phase 2F/B1.1/gateway/payout/integridad: **165 passed**. Después de docs se correrán suite, lint, typecheck y build completos antes del commit final.
+
+**Estado de payouts:** `payout_claims`/`payout_claim_payments` vacías; `payout_logs=0`; no se invocó `process-weekly-payouts`; el Edge sigue ACTIVE v28 y el cron debe permanecer suspendido. La migración no habilita transferencias por sí sola.
+
+**Riesgo residual:** `payout_logs` conserva grants históricos a `anon`/`authenticated`, aunque sus policies solo permiten `security_platform_admin()`. Se documenta para un hardening posterior; no se cambió en esta ventana para no introducir una migración fuera de alcance.
 
 ---
 
 ## 1. Resumen ejecutivo
+
+> **Nota:** esta sección conserva el snapshot del 8 de diciembre (124 locales / 119 ledger). Tras el merge y la forward JWT, el árbol local tiene **131** migraciones y el ledger real se actualizó; para Phase 2F usar §0.
 
 - Migraciones locales: **124**.
 - Filas en ledger de producción: **119**.
@@ -34,13 +143,13 @@
 - Suma de control: **98 + 15 + 5 + 2 + 4 = 124**.
 - El ledger de 119 filas es **histórico**: fue leído con MCP administrativo read-only y no puede reproducirse hoy con `legalup_migration_auditor`.
 
-### Hallazgos que impiden declarar cierre
+### Hallazgos originales que impedían declarar cierre (snapshot 8 dic 2026)
 
-1. **Phase 2F hotfix no aplicado.** `anon` y `authenticated` conservan `SELECT`, `INSERT`, `UPDATE`, `DELETE` y `TRUNCATE` sobre `public.payment_events`; además conservan `TRUNCATE` sobre `public.payments`. RLS no cubre `TRUNCATE`. Es una brecha de escritura cliente que el hotfix `20261125100000` debía cerrar.
-2. **Phase 2F elegibilidad no aplicada.** Faltan `payments.confirmed_at`, `confirmation_source`, `payout_eligible`, el constraint `payments_payout_eligible_guard`, las funciones `zz_*` y los triggers asociados.
-3. **Phase 2F compatibilidad parcial/manual.** No está en ledger, pero el índice `payment_events_success_payment_once` existe; las funciones `zz_reconcile_payment_confirmation` y `record_webhook_payment_event` no existen. No debe re-ejecutarse sin reconciliar ese objeto huérfano.
-4. **Phase 2F enforcement no aplicado.** Faltan constraints, funciones, triggers e índice webhook de `20261128120000`.
-5. **B1.1 no aplicado.** El commit `1a97a45` está fusionado en `main` y es ancestro del HEAD, pero `20261113000000` no aparece en `supabase_migrations.schema_migrations`; faltan las 10 tablas `service_order_*`, el bucket `service-payment-proofs` y `service_orders_status_gate`. El código está fusionado; la migración no está desplegada.
+1. **Phase 2F hotfix aplicado con drift de statements.** `20261125100000` está en el ledger; `authenticated` conserva solo `SELECT` en `payment_events`, `anon`/`PUBLIC` no tienen acceso y `payments` no tiene `TRUNCATE` cliente. El archivo local actual difiere de los statements históricos; **no reaplicar**.
+2. **Phase 2F elegibilidad aplicada.** `payments.confirmed_at`, `confirmation_source`, `payout_eligible`, `payments_payout_eligible_guard`, funciones/triggers e índice de cola están presentes; sin backfill.
+3. **Phase 2F compatibilidad aplicada.** `20261127120000` está en ledger; índice `payment_events_success_payment_once`, `zz_reconcile_payment_confirmation` y `record_webhook_payment_event` presentes. El evento `success` no canónico sigue sin reconciliar.
+4. **Phase 2F enforcement — resuelto el 10 dic 2026.** `20261128120000` está aplicada: guard `NOT VALID`, inmutabilidad, índice webhook; `service_role` reducido a `INSERT,SELECT` por `20261204120000`.
+5. **B1.1 — resuelto el 10 dic 2026.** `20261113000000` está aplicada: 10 tablas, 10 policies, 10 funciones, RLS y buckets `service-documents`/`service-payment-proofs` verificados.
 6. **Drift legacy confirmado.** La tabla `ratings` no existe y las funciones `get_rating_stats`/`update_lawyer_rating` no existen, aunque `20241007200000` y `20241007200100` están en ledger. Producción usa `reviews`, sin migración local que la cree, sin unique `(lawyer_id, client_id)` y con policies SELECT permisivas que incluyen `USING (true)`. La migración histórica `20241007200100_fix_ratings_relationships.sql` (50 líneas, eliminada en `c5ce1f5`) referenciaba `profiles.reviews`, columna inexistente.
 7. **Funciones/columnas legacy ausentes.** `get_lawyer_earnings`, `increment_lawyer_balance`, `profiles.balance`, `profiles.case_count`, `get_columns_info`, `column_exists` y `get_profile_columns` están en migraciones con ledger exacto pero no en catálogo.
 8. **Bootstraps irrecuperables.** Los archivos vacíos impiden reconstruir el DDL exacto de la base inicial; solo el ledger acredita que fueron registrados.
@@ -101,7 +210,9 @@
 
 El ledger de 119 filas es histórico y no reproducible con el auditor en este entorno. La comparación de versiones y nombres sigue siendo válida como inventario, pero **no** acredita una re-verificación independiente. Las 5 local-only y las 8 vacías explican la diferencia 124 vs 119.
 
-### 3.2 Versiones locales sin ledger
+### 3.2 Versiones locales sin ledger (snapshot original)
+
+> **Actualizado 10 dic 2026:** esta lista quedó cerrada. El ledger remoto incorporó las ocho versiones pendientes y la forward `20261210120000`; `supabase migration list` muestra Local=Remote en las 131 versiones. `20261125090000` se reconcilió como superada por la forward. Ver §0.1 y §0.5.
 
 1. `20261113000000_services_b1_1_orders_rls_storage`
 2. `20261125100000_phase2f_payment_events_privilege_hotfix`
@@ -132,11 +243,13 @@ La última fila del ledger es `20261124183450 phase2e_rpc_privilege_hardening`. 
 
 ## 4. Evidencia de catálogo
 
+> **Nota 10 dic 2026:** §4.1 y §4.2 conservan el snapshot original. B1.1 ya está aplicada: las 10 tablas `service_order_*` y ambos buckets existen; ver §0.5. §4.3 y §4.4 están actualizadas al cierre.
+
 ### 4.1 Tablas
 
 - Tablas esperadas por migraciones locales: **56**.
 - Presentes: **46**.
-- Ausentes: **10**, todas de B1.1:
+- En el snapshot original, ausentes: **10**, todas de B1.1 (hoy aplicadas; ver §0.5):
   - `service_orders`
   - `service_order_assignments`
   - `service_order_quotes`
@@ -154,31 +267,27 @@ La última fila del ledger es `20261124183450 phase2e_rpc_privilege_hardening`. 
 | Bucket | Estado |
 |---|---|
 | `ai-documents` | Presente; privado; límite 20 MB; solo `application/pdf`. |
-| `service-payment-proofs` | **Ausente**. |
+| `service-payment-proofs` | **Presente** (aplicado 10 dic 2026; privado; ver §0.5). |
 
 ### 4.3 Phase 2F
 
-| Objeto | Estado |
+> **Actualizado 10 dic 2026:** esta tabla refleja el cierre de §0.5. Elegibilidad, compatibilidad, enforcement y ACL **aplicados**.
+
+| Objeto | Estado real |
 |---|---|
-| `payments.confirmed_at` | Ausente |
-| `payments.confirmation_source` | Ausente |
-| `payments.payout_eligible` | Ausente |
-| `payments_payout_eligible_guard` | Ausente |
-| `payment_events_success_source_guard` | Ausente |
-| `enforce_payout_eligibility` | Ausente |
-| `record_webhook_payment_event` | Ausente |
-| `zz_reconcile_payment_confirmation` | Ausente |
-| `zz_confirm_payment_from_event` | Ausente |
-| `zz_protect_payments_authority` | Ausente |
-| `zz_canonicalize_payment_gateway` | Ausente |
-| `zz_reconcile_payment_after_write` | Ausente |
-| `zz_guard_payment_events_insert` | Ausente |
-| `zz_protect_canonical_payment_events` | Ausente |
-| `zz_enforce_payment_canonical_evidence` | Ausente |
-| triggers `zz_*` | Ausentes |
-| `payment_events_success_payment_once` | **Presente** (sin ledger) |
-| `payment_events_success_webhook_idx` | Ausente |
-| `payments_payout_queue_idx` | Ausente |
+| `payments.confirmed_at` | **Presente** |
+| `payments.confirmation_source` | **Presente** |
+| `payments.payout_eligible` | **Presente** (`NOT NULL DEFAULT false`) |
+| `payments_payout_eligible_guard` | **Presente** (`CHECK ... NOT VALID`) |
+| `payments_payout_queue_idx` | **Presente** |
+| Funciones/triggers de elegibilidad | **Presentes** |
+| `record_webhook_payment_event` | **Presente** (`SECURITY DEFINER`; EXECUTE solo `service_role`) |
+| `zz_reconcile_payment_confirmation` | **Presente** (`SECURITY DEFINER`, `FOR UPDATE`) |
+| Guards de evidencia canónica de compatibilidad | **Presentes** |
+| `payment_events_success_payment_once` | **Presente** (ledger `20261127120000`) |
+| `payment_events_success_source_guard` | **Presente** (`NOT VALID`, `20261128120000`) |
+| `payment_events_success_webhook_idx` | **Presente** (`20261128120000`) |
+| Revocaciones de `UPDATE`/`DELETE`/`TRUNCATE` a `service_role` | **Aplicadas** (`20261204120000`); queda `INSERT,SELECT` |
 
 #### Esquema y datos observados para Phase 2F
 
@@ -209,12 +318,14 @@ Los 5 eventos `success` tienen `payment_id` `146509806436`, `163859263051`, `176
 
 ### 4.4 Privilegios y RLS de pagos
 
-- `anon`, `authenticated` y `service_role` tienen `SELECT`, `INSERT`, `UPDATE`, `DELETE` y `TRUNCATE` sobre `payment_events`.
-- `anon`, `authenticated` y `service_role` tienen `TRUNCATE` sobre `payments`.
+> **Actualizado 10 dic 2026:** hotfix, forward JWT, enforcement y ACL reconciliación aplicados. Estado vigente en §0.5.
+
 - RLS está habilitado en `payment_events` y `payments`.
-- Existe una policy de admin `Enable select for admins v2` en `payment_events` basada en `profiles.user_id` y `auth.uid()`, que satisface una precondición del hotfix.
-- El hotfix **no está aplicado**: no revocó escritura cliente ni `TRUNCATE`.
-- No se creó ninguna policy nueva y no se modificaron grants.
+- `authenticated` conserva solo `SELECT` sobre `payment_events`; `anon`/`PUBLIC` no tienen privilegios.
+- `anon`/`authenticated` no tienen `TRUNCATE` sobre `payments`.
+- `payment_events` tenía **3 policies SELECT legacy** (2 basadas en `profiles` y la auto-lectura pública), 3 INSERT legacy inertes y **0 policies JWT** en el snapshot histórico. Tras la ventana del 10 dic 2026 quedan **2 policies**: `Service role can manage payment events` y `payment_events_admin_select`; las seis legacy fueron retiradas. Ver §0.5.
+- `service_role` conserva `INSERT,SELECT`; `UPDATE/DELETE/TRUNCATE` fueron revocados por `20261204120000`.
+- La forward creó `payment_events_admin_select` y retiró las seis legacy; la ACL final quedó `authenticated=SELECT`, `service_role=INSERT,SELECT`.
 
 ### 4.5 Drift legacy verificado
 
@@ -245,65 +356,68 @@ Los 5 eventos `success` tienen `payment_id` `146509806436`, `163859263051`, `176
 - `profiles.terms_accepted_at`, `terms_version`, `privacy_acknowledged_at`, `privacy_version`: existen.
 - `ai_document_analyses.claims`: existe.
 - `payments.currency`: default de producción `'usd'`; `20240927020000_create_payments_tables.sql` define `DEFAULT 'CLP'`; ninguna migración local posterior cambia el default. Contiene 4 filas `CLP` y 1 `usd`.
-- `payments.payment_gateway_id`: existe en producción con unique constraint `payments_stripe_session_id_key`; no hay migración local identificada que la cree. Asociación con ledger: desconocida.
+- `payments.payment_gateway_id`: existe en producción con unique constraint histórico `payments_stripe_session_id_key`. La versión `20261125110000` se aplicó como no-op idempotente y la v4 agregó el índice único btrim `payments_payment_gateway_id_unique`; ver §0.5.
 - `payments` tiene índice único parcial `uniq_payments_booking_id`.
 - `ai_documents` conserva defaults `status='pending'`, `analysis_status='none'` y la policy `ai_documents_insert_owned_reference`.
 - `google_integrations` conserva policies de INSERT/UPDATE/DELETE; `20261019000000` elimina la policy SELECT y no crea reemplazo (default-deny intencional).
 
 ---
 
-## 5. Pendientes y riesgos por migración
+## 5. Estados y riesgos por migración
 
-### 5.1 Bloqueantes Phase 2F
+### 5.1 Phase 2F — estado real y pendientes
+
+> **Actualizado 10 dic 2026.** Esta sección refleja el cierre de §0.5: hotfix, elegibilidad, compatibilidad, forward JWT, gateway, enforcement, ACL y B1.1 están aplicados o reconciliados. **No reaplicar** ninguna versión ya registrada.
 
 #### `20261125100000_phase2f_payment_events_privilege_hotfix.sql`
-- Estado: `PENDING_VERIFIED` (sin ledger).
-- Archivo: 2,799 bytes.
-- Objetos esperados: revocación de `INSERT/UPDATE/DELETE/TRUNCATE` cliente en `payment_events`; `SELECT` solo para `authenticated` bajo policy admin; revocación de `TRUNCATE` cliente en `payments`.
-- Evidencia: `anon` y `authenticated` conservan `SELECT/INSERT/UPDATE/DELETE/TRUNCATE` en `payment_events`; también `TRUNCATE` en `payments`. `RLS` está habilitado, pero no cubre `TRUNCATE`.
-- Dependencias satisfechas: `payment_events` existe; `profiles.user_id` existe; policy `Enable select for admins v2` existe y usa `profiles.user_id`/`auth.uid()`.
-- Riesgo: escritura directa cliente y truncado de ledger de pagos; `service_role` conserva escritura hasta aplicar Phase 2F-2b.
-- Precondición: revisar que la revocación no rompa webhook legacy (`service_role` conserva grants); aplicar en transacción; verificar grants efectivos y que `authenticated` conserve solo SELECT esperado.
+- Estado: **`APPLIED_WITH_STATEMENT_DRIFT`** (fila en ledger).
+- Evidencia: privilegios efectivos aplicados; `authenticated` solo `SELECT` en `payment_events`; `anon`/`PUBLIC` sin privilegios; `payments` sin `TRUNCATE` cliente.
+- Drift: la fila histórica se aplicó sobre policies legacy de `profiles`; el archivo local actual exige `security_platform_admin()`. `migration list` no compara statements.
+- Acción: **no reaplicar**. Cualquier cambio de policy debe ir en migración forward (`20261125090000` no se aplica out-of-order).
 
 #### `20261125120000_phase2f_payout_eligibility.sql`
-- Estado: `PENDING_VERIFIED` (sin ledger).
-- Archivo: 10,376 bytes.
-- Objetos ausentes: `payments.confirmed_at`, `payments.confirmation_source`, `payments.payout_eligible`, constraint `payments_payout_eligible_guard` y funciones/triggers `zz_*`.
-- Dependencias: hotfix de privilegios; `payments` existente; `payment_events`; `security_platform_admin()`.
-- Compatibilidad observada: el guard exige `status='succeeded'`, `confirmation_source='mercadopago_webhook'`, `payment_gateway_id` no vacío, `currency='CLP'`, `lawyer_id` y montos positivos. Hoy hay 5 pagos: 4 `CLP`, 1 `usd`, 0 con `payment_gateway_id` no vacío y 1 `succeeded`; **ningún histórico cumple elegibilidad completa**. La migración no hace backfill y deja `payout_eligible=false`.
-- Drift: el default de `payments.currency` en producción es `'usd'`, no `'CLP'`; el registro `usd` no será elegible. No adaptar silenciosamente el contrato ni corregir datos en esta auditoría.
-- Riesgo: payouts sin elegibilidad canónica; no hay defensa de autoridad ni reconciliación.
-- Precondición: definir backfill de históricos (la migración no hace backfill); validar `payout_eligible=false` inicial; revisar `NOT VALID`; no modificar datos históricos sin plan aprobado.
+- Estado: **`APPLIED`** (fila en ledger y objetos presentes).
+- Objetos: `confirmed_at`, `confirmation_source`, `payout_eligible` (`NOT NULL DEFAULT false`), `payments_payout_eligible_guard` (`NOT VALID`), `payments_payout_queue_idx`, funciones/triggers de elegibilidad.
+- Datos: sin backfill; históricos permanecen `payout_eligible=false`; 5 pagos intactos.
+- Acción: **no reaplicar**. No habilitar payouts ni corregir el pago `usd`/gateway sin autorización separada.
 
 #### `20261127120000_phase2f_integrity_compatibility.sql`
-- Estado: `PARTIALLY_PRESENT` (sin ledger; índice presente; funciones ausentes).
-- Archivo: 6,500 bytes.
-- Evidencia: `payment_events_success_payment_once` existe; `zz_reconcile_payment_confirmation` y `record_webhook_payment_event` no existen; `payment_events_success_webhook_idx` no existe.
-- Definición del índice existente: unique index sobre `public.payment_events(payment_id)` con `WHERE event_type='success' AND payment_id IS NOT NULL`.
-- Datos compatibles: 5 eventos `success`, todos `completed`, 4 con `metadata->>'source'='webhook'`, 1 no canónico y 0 con `payment_id` nulo. El índice existente garantiza que no hay duplicados `success` por `payment_id`.
-- Tipos: `payment_events.payment_id` y `payments.payment_gateway_id` son `text`; el join es compatible. `payments.id` es `uuid`; el parámetro `p_payment_id uuid` es compatible.
-- Riesgo: objeto huérfano/manual sin ledger; re-ejecutar la migración puede chocar con el índice existente o crear estado inconsistente. El evento `success` no canónico no será reconciliado por el RPC y requerirá decisión explícita.
-- Precondición: inspeccionar definición/propietario del índice; verificar duplicados de `success` por `payment_id`; decidir si se adopta el objeto con una migración forward o se elimina con autorización.
+- Estado: **`APPLIED`** (fila en ledger y objetos presentes).
+- Objetos: `record_webhook_payment_event` (`SECURITY DEFINER`, solo `service_role`), `zz_reconcile_payment_confirmation` (`SECURITY DEFINER`, `FOR UPDATE`), guards canónicos e índice `payment_events_success_payment_once`.
+- Drift menor: producción usa `trim`; el archivo local `btrim`; equivalente funcional.
+- Acción: **no reaplicar**. El evento `success` no canónico sigue fuera de la reconciliación automática.
+
+#### `20261125090000_phase2f_payment_events_jwt_admin_policy.sql`
+- Estado: **`SUPERSEDED_BY_FORWARD / LEDGER REPAIRED`**.
+- Evidencia: no se reejecutó. La forward `20261210120000` retiró las seis policies legacy y creó `payment_events_admin_select`; la fila histórica se reparó tras verificar equivalencia funcional.
+- Acción: **no reaplicar**. El estado vigente es el de §0.5.
+
+#### `20261210120000_phase2f_forward_jwt_admin_policy.sql`
+- Estado: **`APPLIED`** (fila en ledger).
+- Archivo: `supabase/migrations/20261210120000_phase2f_forward_jwt_admin_policy.sql`; SHA-256 `383101d0285677bb4a8ff11859eb65509ec23ec4b9f7a058f863e00d60ae414f`; test `server/phase2fForwardJwtPolicy.test.mjs` SHA-256 `cf52ed69e2458c73ba4ba4e14017c928455001c5f3207ae47da68d3c0666b827`.
+- Efecto verificado: `payment_events` tiene exactamente `Service role can manage payment events` y `payment_events_admin_select`; las seis policies legacy ya no existen. `authenticated` sin JWT ve 0 filas; `service_role` ve 103.
+- Límites: no tocó datos, RLS, funciones ni triggers; no reemplaza la serie payout/ACL (aplicada después).
+- Rollback: al fallar, `ROLLBACK` automático. Tras el `COMMIT`, restaurar definiciones capturadas en el preflight o aplicar una forward correctiva; no editar el ledger a mano.
+- Validación: `server/phase2fForwardJwtPolicy.test.mjs` **11/11 PASS**; suite Phase 2F local **38 passed / 11 skipped**; PostgreSQL 17/staging no se ejecutó.
+
+#### `20261125110000_payments_payment_gateway_id.sql`
+- Estado: **`APPLIED`** (fila en ledger).
+- Evidencia: `payments.payment_gateway_id` sigue `text` y tiene el comentario Phase 2F; no hubo backfill. La v4 agregó el índice único btrim.
+- Acción: **no reaplicar**.
 
 #### `20261128120000_phase2f_integrity_enforcement.sql`
-- Estado: `PENDING_VERIFIED` (sin ledger).
-- Archivo: 8,203 bytes.
-- Objetos ausentes: `payment_events_success_source_guard`, `payments_payout_eligible_guard` de enforcement, funciones/triggers `zz_guard_payment_events_insert`, `zz_protect_canonical_payment_events`, `zz_enforce_payment_canonical_evidence`, índice `payment_events_success_webhook_idx`; revocación de `UPDATE/DELETE/TRUNCATE` a `service_role` sobre `payment_events`.
-- Dependencias: compatibilidad `2F-2a`; datos canónicos válidos; hotfix y elegibilidad; backend nuevo invocando `public.record_webhook_payment_event()`.
-- Datos: el `CHECK` de success se añade `NOT VALID`, por lo que no valida el evento histórico no canónico; el trigger sí bloquea nuevas inserciones directas de `success`. El índice webhook aún no existe.
-- Riesgo: enforcement puede fallar o bloquear escrituras si el backend sigue insertando `success` con `service_role`; `service_role` conserva escritura hasta aplicar. El evento no canónico histórico queda fuera de la validación del `CHECK`, pero no se corrige.
-- Precondición: desplegar backend que use el RPC; conteos de duplicados; validación de `payment_events`; plan de remediación; aplicar después de 2F-0/2F-1/2F-2a.
+- Estado: **`APPLIED`** (fila en ledger).
+- Objetos verificados: `payment_events_success_source_guard` (`NOT VALID`), trigger `zz_guard_payment_events_insert`, `zz_protect_canonical_payment_events`, índice `payment_events_success_webhook_idx` y trigger `payments_require_payout_eligibility`.
+- ACL: `20261204120000` redujo `service_role` a `INSERT,SELECT`; ya no tiene `UPDATE/DELETE/TRUNCATE` sobre `payment_events`.
+- Riesgo residual: el guard es `NOT VALID`; el evento `success` histórico sin `metadata.source='webhook'` sigue existiendo y no se revalidó. No se hizo backfill.
 
 #### `20261113000000_services_b1_1_orders_rls_storage.sql`
-- Estado: `PENDING_VERIFIED` (sin ledger).
+- Estado: **`APPLIED`** (fila en ledger).
 - Archivo: 55,132 bytes, 1346 líneas; SHA-256 `dadf4428535b560caec4d921618d51fa653a11e6038335e2248d6c796e6e0e10`.
-- Referencia exacta: commit `1a97a451f48209c1370fa136ee671fa359751b52` (`feat(services): add B1.1 orders schema and tests`, 2026-11-26 12:51:43 -0300), ancestro del HEAD y fusionado en `main`; el commit solo añade la migración y el test. Test: `server/services/orders.migration.test.mjs` (789 líneas).
-- Producción: `20261113000000` **no aparece** en `supabase_migrations.schema_migrations`; no hay fila de ledger ni evidencia de despliegue de esta migración.
-- Documentación normativa: `docs/services/BLOCK_1_IMPLEMENTATION_PLAN.md` §B1.1 (línea 807); `docs/services/BLOCK_1_B1.0_CONTRACTS.md`; `docs/services/SPRINT_2_TECHNICAL_DESIGN.md` §7.2–§7.11 como DDL ilustrativa sujeta a correcciones.
-- Objetos ausentes: 10 tablas `service_order_*`, triggers de guardia, policies, `service_orders_status_gate`; bucket `service-payment-proofs` ausente.
-- Dependencias presentes: `companies`, `service_inquiries`, `profiles`, `auth.users`.
-- Riesgo: B1.1 no existe en producción; no hay órdenes, pagos, documentos ni retención B1.1.
-- Precondición: revisar RLS/storage policies; crear bucket y límites; aplicar tablas en orden; no aplicar hasta resolver Phase 2F si el orden de negocio lo exige.
+- Objetos verificados: 10 tablas `service_order_*`, 10 policies, 10 funciones, RLS en las 10 tablas y buckets privados `service-documents`/`service-payment-proofs`.
+- Dependencias: `companies`, `service_inquiries`, `profiles`, `auth.users`; todas UUID.
+- Test: `server/services/orders.migration.test.mjs` incluido en la corrida local de migraciones; **165 passed** en los 8 archivos de migración Phase 2F/B1.1/gateway/payout/integridad.
+- Riesgo residual: los flujos de aplicación que usan B1.1 deben desplegarse y probarse; la migración por sí sola no crea órdenes.
 
 ### 5.2 Drift legacy que no debe re-ejecutarse a ciegas
 
@@ -478,21 +592,30 @@ No se creó SQL de reemplazo, no se rellenaron placeholders y no se editó el le
 | 113 | `20261105225853_prospecting_quality_limits.sql` | `20261105225853` `prospecting_quality_limits` | **APPLIED_CONFIRMED** | Ledger exact; APPLIED_CONFIRMED por ledger + spot checks. |
 | 114 | `20261106120000_prospecting_quality_version.sql` | `20261106120000` `prospecting_quality_version` | **APPLIED_CONFIRMED** | Ledger exact; APPLIED_CONFIRMED por ledger + spot checks. |
 | 115 | `20261108231852_service_inquiries.sql` | `20261108231852` `service_inquiries` | **APPLIED_CONFIRMED** | Ledger exact; APPLIED_CONFIRMED por ledger + spot checks. |
-| 116 | `20261113000000_services_b1_1_orders_rls_storage.sql` | — | **PENDING_VERIFIED** | Commit `1a97a45` fusionado en `main`, pero sin fila en `schema_migrations`; 10 tablas `service_order_*` y bucket `service-payment-proofs` ausentes. |
+| 116 | `20261113000000_services_b1_1_orders_rls_storage.sql` | `20261113000000` | **APPLIED** | 10 tablas, 10 policies, 10 funciones, RLS y buckets verificados. |
 | 117 | `20261116000000_prospecting_block3_ledger_guard.sql` | `20261116000000` `prospecting_block3_ledger_guard` | **APPLIED_CONFIRMED** | Ledger exact; APPLIED_CONFIRMED por ledger + spot checks. |
 | 118 | `20261116000100_prospecting_block3_ledger_backfill.sql` | `20261116000100` `prospecting_block3_ledger_backfill` | **APPLIED_CONFIRMED** | Ledger exact; APPLIED_CONFIRMED por ledger + spot checks. |
 | 119 | `20261116000200_prospecting_block3_permissions.sql` | `20261116000200` `prospecting_block3_permissions` | **APPLIED_CONFIRMED** | Ledger exact; APPLIED_CONFIRMED por ledger + spot checks. |
 | 120 | `20261124183450_phase2e_rpc_privilege_hardening.sql` | `20261124183450` `phase2e_rpc_privilege_hardening` | **APPLIED_CONFIRMED** | Ledger exact; hardening de privilegios RPC. |
-| 121 | `20261125100000_phase2f_payment_events_privilege_hotfix.sql` | — | **PENDING_VERIFIED** | Sin ledger; anon/authenticated conservan SELECT/INSERT/UPDATE/DELETE/TRUNCATE en `payment_events`; `payments` TRUNCATE sigue concedido. |
-| 122 | `20261125120000_phase2f_payout_eligibility.sql` | — | **PENDING_VERIFIED** | Sin ledger; columnas `confirmed_at`, `confirmation_source`, `payout_eligible` y constraints/funciones/triggers ausentes. |
-| 123 | `20261127120000_phase2f_integrity_compatibility.sql` | — | **PARTIALLY_PRESENT** | Sin ledger; índice `payment_events_success_payment_once` presente; `zz_reconcile...`/`record_webhook...` ausentes; parcial/manual. |
-| 124 | `20261128120000_phase2f_integrity_enforcement.sql` | — | **PENDING_VERIFIED** | Sin ledger; constraints, funciones/triggers de enforcement e índice webhook ausentes. |
+| 121 | `20261125100000_phase2f_payment_events_privilege_hotfix.sql` | `20261125100000` | **APPLIED_WITH_STATEMENT_DRIFT** | Ledger presente; privilegios efectivos aplicados (cliente solo SELECT; anon/PUBLIC sin acceso; sin TRUNCATE cliente en `payments`). Archivo actual JWT-only vs statements históricos con policies `profiles`. **No reaplicar.** |
+| 122 | `20261125120000_phase2f_payout_eligibility.sql` | `20261125120000` | **APPLIED** | Ledger presente; columnas, constraint `NOT VALID`, índice de cola y funciones/triggers de elegibilidad presentes; sin backfill. |
+| 123 | `20261127120000_phase2f_integrity_compatibility.sql` | `20261127120000` | **APPLIED** | Ledger presente; RPC `record_webhook_payment_event`, reconciliador `FOR UPDATE`, guards e índice `payment_events_success_payment_once` presentes. `trim` vs `btrim`, equivalente. |
+| 124 | `20261128120000_phase2f_integrity_enforcement.sql` | `20261128120000` | **APPLIED** | Guard `NOT VALID`, inmutabilidad, índice webhook y trigger canónico; ACL reducida después. |
+| 125 | `20261125090000_phase2f_payment_events_jwt_admin_policy.sql` | `20261125090000` | **SUPERSEDED_BY_FORWARD** | Efectos presentes por la forward; fila de ledger reparada; no replay. |
+| 126 | `20261125110000_payments_payment_gateway_id.sql` | `20261125110000` | **APPLIED** | Columna `text` + comentario Phase 2F; sin backfill. |
+| 127 | `20261130120000_payout_claim_transactional.sql` | `20261130120000` | **APPLIED** | `payout_claims`, columnas de enlace y RPCs base; payouts apagados. |
+| 128 | `20261201120000_payout_claim_recovery_exclusivity.sql` | `20261201120000` | **APPLIED** | Bridge, recuperación y RPCs v2; payouts apagados. |
+| 129 | `20261202120000_payout_gateway_uniqueness_and_immutability.sql` | `20261202120000` | **APPLIED** | Índice único btrim, inmutabilidad y ACL mínima de claims. |
+| 130 | `20261204120000_phase2f_production_acl_reconciliation.sql` | `20261204120000` | **APPLIED** | `authenticated=SELECT`; `service_role=INSERT,SELECT` en `payment_events`. |
+| 131 | `20261210120000_phase2f_forward_jwt_admin_policy.sql` | `20261210120000` | **APPLIED** | 2 policies finales; 6 legacy ausentes; ledger registrado. |
 
 ---
 
 ## 7. Orden recomendado para una futura remediación
 
-Este orden es una propuesta documental. **No se ejecutó nada en producción.**
+> **Actualizado 10 dic 2026:** los pasos 3–7 de este orden ya se ejecutaron en producción, incluidos enforcement, ACL y B1.1. **No repetirlos.** El estado vigente está en §0.5 y §10.6; este apartado queda como registro histórico.
+
+Este orden es una propuesta documental. La auditoría original no ejecutó nada; la ventana autorizada del 10 dic 2026 ejecutó los pasos 3–7 y registró el ledger.
 
 1. **Restaurar evidencia reproducible.** Recuperar una credencial read-only del auditor y repetir ledger/catálogo con esa fuente. No usar MCP administrativo como sustituto del ledger.
 2. **Congelar cambios y respaldar.** Antes de cualquier migración Phase 2F: backup/verificación de `payments` y `payment_events`; registrar conteos, divisas, gateways y duplicados.
@@ -516,7 +639,7 @@ Este orden es una propuesta documental. **No se ejecutó nada en producción.**
 - `payments.currency` default `'usd'` vs `'CLP'` local; `payment_gateway_id` presente sin migración local identificada.
 - Los 5 eventos `success` no matchean ninguno de los 5 pagos por gateway, id ni metadata; no hay relación canónica evento-pago.
 - `reviews` existe sin migración local que la cree, sin unique `(lawyer_id, client_id)` y con policy SELECT `USING (true)` que anula el filtro de aprobación.
-- B1.1 está fusionado en `main` pero su migración no está en `schema_migrations`; Phase 2F no está aplicado.
+- B1.1 ya está aplicada y registrada (`20261113000000`). En Phase 2F, `20261125100000`/`120000`/`127000` están aplicadas (la primera con drift de statements); `20261125090000`, `20261125110000`, `20261128120000`, la serie payout y la ACL quedaron aplicadas/reconciliadas en la ventana del 10 dic 2026; ver §0.5.
 - No se verificaron exhaustivamente todos los objetos de las 98 migraciones `APPLIED_CONFIRMED`; se usó ledger exacto y spot checks.
 - No se modificaron permisos para sortear los bloqueos.
 
@@ -528,56 +651,68 @@ Este orden es una propuesta documental. **No se ejecutó nada en producción.**
 |---:|---|---|---|---|---|---|
 | 1 | Credencial/login del auditor | **ABIERTO** | Sin `/tmp/uplegal-auditor-password`, `.pgpass`, `.pg_service.conf`, variables `PG*` ni cliente SQL; `SET LOCAL ROLE` falla `42501` | Shell, keychain, env, MCP | Ledger y catálogo no reproducibles con el rol auditor | Credencial read-only vigente y cliente `psql`/equivalente; repetir ledger y catálogo |
 | 2 | Cuerpo remoto de las 8 migraciones vacías | **NO_RECUPERABLE_LOCAL** | 0 bytes en 5 worktrees; 319 commits y 230 blobs inalcanzables sin versión no vacía; solo ledger acredita nombre/versión | Git, worktrees, ledger | DDL/bootstrap inicial no reconstruible; no se puede verificar su efecto exacto | Backup remoto, artifact de despliegue o confirmación formal de que el cuerpo remoto es vacío |
-| 3 | Phase 2F hotfix/elegibilidad/enforcement | **NO_APLICADO** | Sin filas de ledger; faltan columnas, constraints, funciones `zz_*`, triggers e índice webhook; `service_role` conserva escritura | Ledger, catálogo, grants | Brecha de escritura cliente y payout sin elegibilidad canónica | Resolver orden de despliegue, backup, backend RPC y aprobación; aplicar migraciones forward |
-| 4 | Phase 2F compatibilidad parcial | **PARCIAL/MANUAL** | `payment_events_success_payment_once` existe; `zz_reconcile_payment_confirmation` y `record_webhook_payment_event` ausentes; 5 eventos success sin pago asociado | Catálogo, datos read-only | Re-ejecutar puede chocar con el índice huérfano; no hay evidencia de reconciliación | Decidir evento no canónico, validar duplicados y adoptar/reconciliar el índice con migración forward |
+| 3 | Phase 2F hotfix/elegibilidad/enforcement | **CERRADO** | Ledger: `20261125100000` (drift), `20261125120000`, `20261128120000` y `20261204120000` aplicadas; guard/índice/triggers y ACL reducida verificados | Ledger, catálogo, grants | El drift de statements del hotfix sigue siendo histórico; no se reaplica | No reaplicar; mantener documentado el drift y el evento `success` no canónico |
+| 4 | Phase 2F compatibilidad | **APLICADA** | Ledger `20261127120000`; `payment_events_success_payment_once`, `zz_reconcile_payment_confirmation` y `record_webhook_payment_event` presentes; 5 eventos success siguen sin match canónico | Catálogo, datos read-only | Re-ejecutar el archivo no es necesario y puede introducir drift; el evento no canónico sigue sin reconciliar | No reaplicar; mantener decisión separada sobre el evento no canónico |
 | 5 | Relación evento-pago Phase 2F | **SIN_EVIDENCIA** | 0 matches por gateway, id y metadata; el evento de 77,000 y el pago `usd` de 77,000 coinciden en monto/fecha, pero no hay clave de identidad | Datos read-only | No se puede declarar pagos confirmados ni backfill de elegibilidad | Prueba de identidad desde la pasarela, ledger de webhooks o reconciliación manual aprobada |
-| 6 | B1.1 | **CÓDIGO_FUSIONADO / DB_NO_APLICADA** | Commit `1a97a45` ancestro de HEAD y en `main`; `20261113000000` ausente de `schema_migrations`; 10 tablas y bucket ausentes | Git, ledger, catálogo | Código espera objetos que no existen; despliegue fallaría o quedaría inerte | Revisión RLS/storage, creación de bucket y aplicación ordenada de la migración |
+| 6 | B1.1 | **APLICADA** | `20261113000000` en ledger; 10 tablas, 10 policies, 10 funciones, RLS y buckets verificados | Git, ledger, catálogo | Los flujos de aplicación deben desplegarse y probarse; la migración ya no bloquea | Verificar frontend/backend B1.1 en producción |
 | 7 | Ratings/reviews | **DRIFT_NO_REPRODUCIBLE** | `ratings` ausente; `reviews` existe sin migración local que la cree; sin unique; policy SELECT `USING (true)`; fix histórico eliminado en `c5ce1f5` | Catálogo, políticas, Git | Código usa dos contratos; reviews aprobadas no quedan aisladas por RLS | Decisión canónica `ratings` vs `reviews`; migración forward de esquema, constraints y policies |
 | 8 | Default `payments.currency` | **DRIFT** | Producción `'usd'`; local `'CLP'`; 1 pago `usd` / 4 `CLP`; ninguna migración posterior lo explica | Catálogo, datos, migración | Guard Phase 2F no elegible para el pago `usd`; backfill no autorizado | Decidir moneda canónica y migración forward aprobada; no corregir datos sin autorización |
-| 9 | Ledger reproducible | **HISTÓRICO** | 119 filas leídas con MCP administrativo; 8 filas vacías y 2 ratings aplicadas pero sin objetos; B1.1/Phase 2F sin filas | Ledger, catálogo | No se puede atribuir el ledger al rol auditor ni probar replay | Repetir con auditor; documentar discrepancias y reparar solo con migraciones auditadas |
+| 9 | Ledger reproducible | **CERRADO PARA LA VENTANA** | 131 filas; Local=Remote en `migration list`; las 8 versiones vacías y el drift de ratings siguen siendo históricos | Ledger, catálogo | El ledger ya refleja la ventana; las migraciones vacías siguen sin DDL recuperable | Mantener evidencia; no reconstruir SQL vacío |
 
 ---
 
 ## 10. Cierre y plan mínimo de producción
 
-La auditoría se cierra con la evidencia de las secciones anteriores. Este plan no reabre búsquedas, no reconstruye migraciones vacías y no ejecuta SQL. Las 124 migraciones quedan agrupadas en tres categorías, con las 98 `APPLIED_CONFIRMED` y los casos especiales ya documentados.
+La auditoría se cierra con la evidencia de las secciones anteriores. Este plan no reabre búsquedas ni reconstruye migraciones vacías. La ventana autorizada del 10 dic 2026 ejecutó las migraciones descritas en §0.5; el snapshot histórico de 124 migraciones queda agrupado abajo solo como registro. El estado vigente es el ledger de 131 versiones.
 
-### 10.1 Agrupación de los 124 registros
+### 10.1 Agrupación de los 124 registros (snapshot original)
+
+> **Nota 10 dic 2026:** esta agrupación es histórica. El árbol local tiene ahora 131 migraciones y Phase 2F cambió de estado; usar §0, §10.2 y §10.3 como fuente vigente.
 
 | Categoría | Total | Composición | Tratamiento |
 |---|---:|---|---|
 | **Aplicadas y verificadas** | **101** | 98 `APPLIED_CONFIRMED` + 3 duplicadas ya aplicadas: `20260915000003_subscription_events`, `20261017212650_ai_case_draft_versions`, `20261020000000_ai_case_draft_versions` | No se ejecutan. Las 3 duplicadas quedan marcadas `NO_REPLAY` por riesgo destructivo o idempotente; no afectan la operación. |
-| **Pendientes con SQL íntegro y dependencias conocidas** | **9** | Las 9 filas de §10.2 | Se ejecutan solo en la secuencia indicada y con preflight/backup. |
+| **Pendientes en el snapshot original (hoy resueltas o legacy)** | **9** | Las 9 filas originales de §10.2: 5 Phase 2F/B1.1 ya aplicadas/reconciliadas y 4 legacy independientes | No reejecutar las 5; las 4 legacy siguen opcionales y separadas. |
 | **Bloqueadas** | **14** | 8 archivos vacíos + `20240927020000_create_payments_tables` (drift) + `20241007200000`/`20241007200100` (ratings) + `20260923000000`/`20261013000000` (ledger ambiguo) + `20240929170500_fix_university_column` (dependencia no resuelta) | No se ejecutan ni se reconstruyen. Requieren decisión explícita. |
 
 Control: **101 + 9 + 14 = 124**.
 
-### 10.2 Migraciones pendientes y secuencia
+### 10.2 Migraciones: estado real y secuencia
 
-| # | Migración | Estado | Dependencias | Ventana |
+> **Actualizado 10 dic 2026.** Las filas 1–7 y 12 ya están aplicadas o reconciliadas; se conservan para dejar constancia de que **no deben reejecutarse**. Las filas 8–11 siguen siendo legacy independiente y no forman parte de esta ventana.
+
+| # | Migración | Estado real | Dependencias | Ventana |
 |---:|---|---|---|---|
-| 1 | `20261125100000_phase2f_payment_events_privilege_hotfix.sql` | SQL íntegro; sin ledger | `payment_events`, `payments`, policy admin `Enable select for admins v2`; no depende de otra migración Phase 2F | **Etapa 1**, ejecutable ya tras preflight |
-| 2 | `20261125120000_phase2f_payout_eligibility.sql` | SQL íntegro; sin ledger | Hotfix Phase 2F; `payments`, `payment_events`, `security_platform_admin()`; decisión sobre `usd`/gateway | **Etapa 2**, después del hotfix; sin backfill |
-| 3 | `20261127120000_phase2f_integrity_compatibility.sql` | SQL íntegro; parcial/manual | Índice huérfano `payment_events_success_payment_once`; decisión sobre evento no canónico; tipos ya compatibles | **Etapa 3**, solo tras reconciliar el índice |
-| 4 | `20261128120000_phase2f_integrity_enforcement.sql` | SQL íntegro; sin ledger | Etapas 1–3; backend invocando `record_webhook_payment_event()`; datos canónicos | **Etapa 4**, última de Phase 2F |
-| 5 | `20261113000000_services_b1_1_orders_rls_storage.sql` | SQL íntegro; sin ledger | `companies`, `service_inquiries`, `profiles`, `auth.users`; bucket `service-payment-proofs`; revisión RLS/storage | **Etapa 5**, independiente de Phase 2F |
-| 6 | `20240927030000_add_lawyer_earnings_function.sql` | SQL íntegro; objeto ausente | `payments`, `profiles`; no bloquea Phase 2F | Independiente, posterior o separada |
-| 7 | `20240927040000_add_balance_to_profiles.sql` | SQL íntegro; columna/función ausentes | `profiles`; no bloquea Phase 2F | Independiente, posterior o separada |
-| 8 | `20240930140000_add_get_columns_info_function.sql` | SQL íntegro; función ausente | Catálogo `information_schema`; no bloquea Phase 2F | Independiente, posterior o separada |
-| 9 | `20241007150000_add_case_count_to_profiles.sql` | SQL íntegro; columna ausente | `profiles`; no bloquea Phase 2F | Independiente, posterior o separada |
+| 1 | `20261125100000_phase2f_payment_events_privilege_hotfix.sql` | **APPLIED_WITH_STATEMENT_DRIFT** | Ya aplicada; privilegios verificados | **N/A — no reaplicar** |
+| 2 | `20261125120000_phase2f_payout_eligibility.sql` | **APPLIED** | Ya aplicada; sin backfill | **N/A — no reaplicar** |
+| 3 | `20261127120000_phase2f_integrity_compatibility.sql` | **APPLIED** | Ya aplicada; `trim` vs `btrim` equivalente | **N/A — no reaplicar** |
+| 4 | `20261125090000_phase2f_payment_events_jwt_admin_policy.sql` | **SUPERSEDED_BY_FORWARD** | Efectos ya presentes por la forward; no replay out-of-order | **Ledger reparado** |
+| 5 | `20261125110000_payments_payment_gateway_id.sql` | **APPLIED** | Columna `payment_gateway_id` `text` + comentario Phase 2F | **N/A — no reaplicar** |
+| 6 | `20261128120000_phase2f_integrity_enforcement.sql` | **APPLIED** | Guard, inmutabilidad, índice webhook y trigger canónico verificados; ACL reducida después | **N/A — no reaplicar** |
+| 7 | `20261113000000_services_b1_1_orders_rls_storage.sql` | **APPLIED** | 10 tablas, 10 policies, 10 funciones, RLS y 2 buckets verificados | **N/A — no reaplicar** |
+| 8 | `20240927030000_add_lawyer_earnings_function.sql` | **PENDING** | `payments`, `profiles`; no bloquea Phase 2F | Independiente, posterior o separada |
+| 9 | `20240927040000_add_balance_to_profiles.sql` | **PENDING** | `profiles`; no bloquea Phase 2F | Independiente, posterior o separada |
+| 10 | `20240930140000_add_get_columns_info_function.sql` | **PENDING** | Catálogo `information_schema`; no bloquea Phase 2F | Independiente, posterior o separada |
+| 11 | `20241007150000_add_case_count_to_profiles.sql` | **PENDING** | `profiles`; no bloquea Phase 2F | Independiente, posterior o separada |
+| 12 | `20261210120000_phase2f_forward_jwt_admin_policy.sql` | **APPLIED** | 2 policies finales; 6 legacy ausentes; ledger registrado | **N/A — no reaplicar** |
 
-Las migraciones 6–9 no son necesarias para la primera etapa ni para Phase 2F. No deben mezclarse con la ventana de pagos.
+**Serie payout/ACL:** `20261130120000`, `20261201120000`, `20261202120000` y `20261204120000` también quedaron aplicadas y registradas en la ventana del 10 dic 2026; ver §0.5. No se ejecutaron transferencias ni se activó el cron.
+
+Las migraciones 8–11 no son necesarias para Phase 2F. No deben mezclarse con la ventana de pagos.
 
 ### 10.3 Phase 2F: impedimento y cambio mínimo
 
-| Migración | Qué impide aplicarla | Cambio mínimo | ¿Puede ejecutarse? |
+| Migración | Estado real / qué impide reaplicarla | Cambio mínimo | ¿Puede ejecutarse? |
 |---|---|---|---|
-| `20261125100000` hotfix | No hay impedimento SQL; solo falta una ventana controlada y no está en ledger | Ninguno sobre el SQL; backup de grants, aplicación transaccional y verificación de que `service_role` conserva escritura | **Sí, Etapa 1** |
-| `20261125120000` elegibilidad | Depende del hotfix; ningún histórico cumple elegibilidad completa; 1 pago `usd`, 0 con `payment_gateway_id`; la migración no hace backfill | No cambiar el guard ni hacer backfill; aplicar después del hotfix, dejar `payout_eligible=false` y decidir moneda/gateway antes de habilitar payouts | **Sí, Etapa 2**, sin payouts |
-| `20261127120000` compatibilidad | El índice `payment_events_success_payment_once` existe sin ledger; re-ejecutar puede chocar; el evento no canónico no está reconciliado | Migración forward mínima que adopte o elimine el índice con autorización, sin recrearlo; decidir el tratamiento del evento no canónico | **Después de corregir el índice** |
-| `20261128120000` enforcement | Depende de compatibilidad y de un backend que use el RPC; `service_role` aún conserva escritura; datos históricos no canónicos | Desplegar primero el backend con `record_webhook_payment_event()`, resolver índice/evento y aplicar al final; no cambiar el contrato de datos en la migración | **Etapa 4**, última |
+| `20261125100000` hotfix | **Ya aplicada** con drift de statements; el archivo actual no coincide con la fila histórica | Ninguno; no reejecutar. Si se requiere JWT-only, migración forward de policy | **No reaplicar** |
+| `20261125120000` elegibilidad | **Ya aplicada**; sin backfill; históricos no elegibles | Ninguno; no reejecutar | **No reaplicar** |
+| `20261127120000` compatibilidad | **Ya aplicada**; evento no canónico no reconciliado | Ninguno; no reejecutar. Tratar el evento por separado si se autoriza | **No reaplicar** |
+| `20261125090000` policy JWT | **SUPERSEDED_BY_FORWARD**; efectos presentes | Ninguno; ledger reparado | **No reaplicar** |
+| `20261125110000` gateway | **APPLIED**; columna y comentario verificados | Ninguno; no reejecutar | **No reaplicar** |
+| `20261128120000` enforcement | **APPLIED**; guard/índice/triggers presentes; ACL reducida | Ninguno; no reejecutar | **No reaplicar** |
+| `20261210120000` forward JWT | **APPLIED**; 2 policies finales y ledger registrado | Ninguno; no reejecutar | **No reaplicar** |
 
-No se propone SQL nuevo, backfill ni cambio de contrato para Phase 2F. La decisión sobre el pago `usd`, la ausencia de `payment_gateway_id` y el evento no canónico queda fuera de la migración.
+No se propone backfill ni cambio de contrato para Phase 2F. La decisión sobre el pago `usd`, la ausencia de `payment_gateway_id` y el evento no canónico queda fuera de las migraciones.
 
 ### 10.4 Bloqueadas: decisión requerida
 
@@ -593,9 +728,11 @@ También quedan fuera de cualquier replay: `20260915000003_subscription_events` 
 
 ### 10.5 Plan mínimo por etapas
 
-**Etapa 0 — Preflight obligatorio (no es una migración).** Backup/verificación de `payments` y `payment_events`; snapshot de grants; confirmar policy admin; confirmar que no hay cambios locales sin revisar. Si no hay backup o ventana de rollback, no se avanza.
+> **Actualización 10 dic 2026:** las Etapas 1–6 de esta sección **ya se ejecutaron** (hotfix, elegibilidad, compatibilidad, enforcement, ACL, B1.1 y serie payout). El procedimiento detallado de Etapa 1 se conserva solo como registro histórico; **no ejecutarlo de nuevo**. El estado vigente es §0.5.
 
-**Etapa 1 — Hotfix Phase 2F (mecanismo selectivo).** El `GO` de §10.6 queda condicionado a este procedimiento. No usar `supabase db push`, `supabase migration up` ni `migration repair` para ejecutar el SQL: solo `psql -f` aplica el archivo seleccionado; `migration repair` se usa únicamente después de verificar y solo para el historial.
+**Etapa 0 — Preflight obligatorio (no es una migración).** Backup/verificación de `payments` y `payment_events`; snapshot de grants; confirmar policies/RLS; confirmar que no hay cambios locales sin revisar. Si no hay backup o ventana de rollback, no se avanza.
+
+**Etapa 1 — Hotfix Phase 2F (YA APLICADA; registro histórico, no reejecutar).** El procedimiento siguiente documenta cómo se aplicó `20261125100000`; **no otorga un GO actual**. No usar `supabase db push`, `supabase migration up` ni `migration repair`; la versión ya está en el ledger con drift de statements.
 
 **Validación técnica.** CLI instalada: `supabase 2.108.0`; `supabase migration repair --help` confirma `--status applied`, `--linked`, `--db-url` y `--password`. El archivo `supabase/.temp/cli-latest` contiene `v3.5.0`, pero no es el binario en ejecución. La tabla que usa la CLI es `supabase_migrations.schema_migrations` (`version text NOT NULL PRIMARY KEY`; columnas opcionales `name text` y `statements text[]` según la implementación 2.108.0); `migration repair` actualiza el historial, no ejecuta el SQL. El archivo tiene 77 líneas, 2,799 bytes y SHA-256 `4e70ad8af53228fdde3c3611f52a79e2294627798ace646737423e19bbe66af5`; contiene `BEGIN`/`COMMIT`, por lo que se ejecuta con `psql -f` sin añadir `--single-transaction`.
 
@@ -651,18 +788,20 @@ También quedan fuera de cualquier replay: `20260915000003_subscription_events` 
 
 **Recuperación.** Si el SQL se aplicó y verificó pero `migration repair` falló, no reaplicar el SQL; corregir el historial con el CLI oficial tras diagnosticar, o detenerse si no se puede garantizar la correspondencia. Si el ledger tiene la fila pero el SQL no está aplicado, detenerse y corregir el historial con el procedimiento aprobado. Nunca borrar ni insertar filas del ledger manualmente.
 
-**Etapa 2 — Elegibilidad.** Aplicar `20261125120000` después de Etapa 1. No hacer backfill; confirmar `payout_eligible=false` en los 5 históricos. No habilitar payouts. Decidir antes de la Etapa 3 si el pago `usd` y la ausencia de gateway se excluyen, se reconcilian o se dejan fuera del alcance.
+**Etapa 2 — Elegibilidad (YA APLICADA; no reejecutar).** `20261125120000` está en el ledger. No hacer backfill; `payout_eligible=false` se mantiene en los 5 históricos. No habilitar payouts.
 
-**Etapa 3 — Compatibilidad.** Antes de aplicar `20261127120000`, resolver el índice huérfano y el evento no canónico. Usar una migración forward mínima para adoptar el índice existente o eliminarlo con autorización; no recrearlo. Verificar funciones, índice webhook y ausencia de duplicados `success`.
+**Etapa 3 — Compatibilidad (YA APLICADA; no reejecutar).** `20261127120000` está en el ledger. El evento `success` no canónico sigue sin reconciliar; si se decide tratarlo, hacerlo con migración forward y autorización separada.
 
-**Etapa 4 — Enforcement.** Desplegar primero el backend que usa `record_webhook_payment_event()`. Aplicar `20261128120000` solo después de Etapa 3 y con datos validados. Verificar constraints, triggers, índice webhook y revocaciones de `service_role`.
+**Etapa 4 — Enforcement (APLICADA).** `20261128120000` se aplicó con backup y snapshot; guard `NOT VALID`, inmutabilidad, índice webhook y trigger canónico verificados. `20261204120000` redujo `service_role` a `INSERT,SELECT`. No reaplicar.
 
-**Etapa 5 — B1.1, carril separado.** Revisar RLS/storage y crear el bucket `service-payment-proofs`; aplicar `20261113000000` y su test en una ventana independiente. No depende de Phase 2F, pero no debe mezclarse sin rollback propio.
+**Etapa 5 — B1.1 (APLICADA).** `20261113000000` creó las 10 tablas, policies, funciones y buckets; RLS verificado. No reaplicar. Los flujos de aplicación deben desplegarse y probarse por separado.
 
-**Etapa 6 — Legacy opcional.** Las migraciones 6–9 de §10.2 pueden ejecutarse de forma independiente si el producto las necesita. No son requisito para la primera etapa ni para Phase 2F.
+**Etapa 6 — Legacy opcional.** Las migraciones 8–11 de §10.2 pueden ejecutarse de forma independiente si el producto las necesita. No son requisito para Phase 2F.
 
 ### 10.6 Recomendación
 
-**`GO` para la Etapa 1**, limitada exclusivamente a `20261125100000_phase2f_payment_events_privilege_hotfix.sql`, una vez completado el preflight/backup de la Etapa 0.
+**Cierre de migraciones (10 dic 2026).** Las ocho versiones pendientes y la forward JWT quedaron aplicadas/reconciliadas y registradas; `supabase migration list` muestra Local=Remote en las **131** versiones. `20261125100000` sigue registrada como `APPLIED_WITH_STATEMENT_DRIFT` y **no se reaplica**. `20261125090000` quedó `SUPERSEDED_BY_FORWARD`; el resto está `APPLIED`.
 
-**`NO-GO` para las Etapas 2–5** hasta resolver, en este orden: decisión sobre el pago `usd`/gateway, reconciliación del índice huérfano, tratamiento del evento no canónico y despliegue del backend RPC. Las migraciones bloqueadas y los replays destructivos quedan fuera del plan.
+**No reaplicar ninguna versión registrada.** La serie payout quedó instalada pero **no habilitada**: `payout_claims`/`payout_claim_payments` vacías, `payout_logs=0`, `weekly-payouts` suspendido y sin invocaciones. No se hizo backfill ni se modificaron los cinco pagos existentes.
+
+**Riesgo residual:** `payout_logs` conserva grants históricos a `anon`/`authenticated` con policies que solo permiten `security_platform_admin()`; considerar hardening posterior. El evento `success` histórico sin `metadata.source='webhook'` sigue sin revalidar. La validación con JWT admin real y el despliegue/verificación Netlify-Render quedan como aceptación final.
