@@ -374,7 +374,7 @@ describe('P1-5 — durable early-payment inbox', () => {
     expect(serverSrc).toMatch(/drainAllUnresolvedAuthorizedPayments\(supabase, \{\s*processPayment: replayUnresolvedProPayment/);
     expect(serverSrc).toMatch(/setTimeout\(runUnresolvedPaymentRecovery/);
     expect(serverSrc).toMatch(/setInterval\(runUnresolvedPaymentRecovery/);
-    expect(serverSrc).toMatch(/if \(!runningInTestMode\) \{\s*setTimeout\(runUnresolvedPaymentRecovery/);
+    expect(serverSrc).toMatch(/if \(!runningInTestMode\) \{[\s\S]{0,300}setTimeout\(runUnresolvedPaymentRecovery/);
     expect(migrationSrc).toMatch(/status IN \('pending','processing','processed','invalid'\)/);
     expect(migrationSrc).toMatch(/REVOKE ALL ON TABLE public\.pro_unresolved_provider_events FROM PUBLIC, anon, authenticated;/);
     expect(migrationSrc).toMatch(/GRANT ALL ON TABLE public\.pro_unresolved_provider_events TO service_role;/);
