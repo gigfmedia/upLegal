@@ -448,10 +448,10 @@ Riesgos residuales adicionales:
 
 | Elemento | Estado actual | Evidencia | Decisión |
 |---|---|---|---|
-| Cron `weekly-payouts` | **Suspendido** | Confirmación del usuario; Fase 2F lo describe inactivo | No reactivar sin D-002/D-004 |
-| Edge `process-weekly-payouts` | v27 desplegada, incompatible | Fase 2C/2E/2F | No desplegar el endurecido |
+| Cron `weekly-payouts` | **Suspendido** | Consulta read-only `cron.job`: job de payouts `active=false`; 0 jobs activos que invoquen `process-weekly-payouts` (11 dic 2026) | No reactivar sin D-002/D-004 |
+| Edge `process-weekly-payouts` | v28 **ACTIVE**, no endurecida | `supabase functions list` (11 dic 2026) | No desplegar el endurecido sin autorización |
 | Trigger manual `/api/admin/trigger-payout` | Roto (401) | Fase 2E | No usar |
-| `payout_logs` | 0 en snapshot histórico | Fase 2C/2D | No usar como prueba de ausencia |
+| `payout_logs` | **0 verificado** (11 dic 2026) | Consulta read-only | No usar como prueba de ausencia histórica |
 | Pago real histórico | No conciliado | Fase 2D | Escalar; no crear `succeeded` manualmente |
 
 **Advertencia:** `cron.job_run_details` puede mostrar ejecuciones “succeeded” solo porque el `net.http_post` fue encolado; no confirma que la Edge Function haya pagado.
@@ -522,7 +522,7 @@ Para pasar de “NO APTO” a un estado operativo controlado:
 
 - La auditoría original no tuvo acceso de escritura a producción. La ventana autorizada del 10 dic 2026 sí ejecutó SQL de producción (migraciones y `migration repair`), con backup lógico previo, transacciones explícitas y verificación por catálogo; no hubo staging.
 - La suite histórica reportada en `8db8e89` se ejecutó con PGlite y PostgreSQL 17 local (`postgres:17-alpine`); no sustituye producción. En esta revisión se ejecutó la suite local posterior: **149 PASS** (59 + 90), incluido PostgreSQL 17, más **11/11 PASS** de `phase2fForwardJwtPolicy.test.mjs` en PGlite. La ventana de migraciones ejecutó además 8 archivos de test de B1.1/gateway/payout/integridad/Phase 2F: **165 PASS**. La forward no se validó en PostgreSQL 17 porque Docker no está disponible en el host.
-- Se verificaron el ledger remoto (131, Local=Remote), el catálogo de las migraciones aplicadas y las policies/ACL; no se verificaron cron, secretos ni una transferencia real. Edge Functions se inventarió: `process-weekly-payouts` sigue ACTIVE v28 y no se desplegó.
+- Se verificaron el ledger remoto (131, Local=Remote), el catálogo de las migraciones aplicadas y las policies/ACL; el cron de payouts se verificó inactivo y 0 jobs activos invocan `process-weekly-payouts`. No se verificaron secretos ni una transferencia real. Edge Functions se inventarió: `process-weekly-payouts` sigue ACTIVE v28 y no se desplegó. La consulta de `cron.job` expuso credenciales en la sesión del 11 dic 2026 (sin incluirlas aquí); la rotación queda pendiente y requiere autorización.
 - Las migraciones de integridad `2F-2a`/`2F-2b` fueron publicadas en `6590914` y modificadas localmente (btrim) en commits locales de este paquete; el hotfix, el gateway y los cambios de webhook fueron integrados localmente desde el commit local `8db8e89` (no ancestro de `HEAD`) y están versionados en este paquete; la migración de elegibilidad también fue modificada localmente (btrim) en commits locales de este paquete. En esta tarea se agregó localmente el bootstrap operativo D-013, se aplicó la policy JWT en producción y se enmendó el hotfix local. `payment_events` histórico es **DDL NOT RECOVERABLE** (D-012); la hipótesis de aprovisionamiento fuera de Git no está confirmada; el bootstrap D-013 no es DDL histórico, no se aplicó en producción y no desbloquea clean-install; Phase 2F, enforcement, ACL y B1.1 fueron aplicadas y verificadas en producción el 10 dic 2026 (D-014/D-015).
 - Los documentos fuente son históricos y pueden contener afirmaciones superadas.
 - No se incluyó evidencia cruda, PII, secretos ni identificadores financieros.

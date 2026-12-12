@@ -3,7 +3,7 @@
 **Clasificación:** interno y confidencial<br>
 **Fecha:** 8 de diciembre de 2026 (auditoría original); actualización Phase 2F: 9 de diciembre de 2026; forward JWT preparada: 10 de diciembre de 2026; **ventana de aplicación autorizada: 10 de diciembre de 2026 (UTC-3)**<br>
 **Proyecto:** `lgxsfmvyjctxehwslvyw` (`us-west-1`, PostgreSQL 17.4.1.054)<br>
-**Rama de trabajo:** `fix/prospecting-reliability-phase-2` → `main` (`f0f48dd` desplegado)<br>
+**Rama de trabajo:** `fix/prospecting-reliability-phase-2` → `main` (`915aa41` desplegado y verificado en Netlify)<br>
 **Alcance:** snapshot original de 124 migraciones locales contra 119 filas del ledger; **§0 actualiza Phase 2F y el cierre de las ocho versiones pendientes** contra el ledger real y el catálogo verificado el 10 de diciembre de 2026. El árbol local tiene **131** migraciones y el ledger remoto **131** filas; B1.1, gateway, forward JWT, enforcement, ACL y payout v2/v3/v4 están **aplicadas y registradas**.<br>
 **Modo:** auditoría read-only original; la §0.5 documenta la ventana de aplicación autorizada. No se modificaron datos históricos de pagos, no se hizo backfill, no se activaron payouts y no se desplegó el Edge de payouts.
 
@@ -112,7 +112,7 @@ Hallazgos del preflight:
 | `20261202120000` | Ejecutada | Índice único btrim, triggers de inmutabilidad, ACL mínima de claims. |
 | `20261210120000` | Ejecutada | 2 policies finales; 6 legacy ausentes; `authenticated` sin JWT ve 0; `service_role` ve 103. |
 
-**Validación local previa:** 8 archivos de test de migración Phase 2F/B1.1/gateway/payout/integridad: **165 passed**. Después de docs se correrán suite, lint, typecheck y build completos antes del commit final.
+**Validación local:** 8 archivos de test de migración Phase 2F/B1.1/gateway/payout/integridad: **165 passed**. Suite Services/Plus/Prospecting: **423 passed** en 29 archivos. `npm run build` **PASS**. La suite completa, lint y typecheck siguen rojos por deuda existente no relacionada con este paquete documental.
 
 **Estado de payouts:** `payout_claims`/`payout_claim_payments` vacías; `payout_logs=0`; no se invocó `process-weekly-payouts`; el Edge sigue ACTIVE v28 y el cron debe permanecer suspendido. La migración no habilita transferencias por sí sola.
 
@@ -804,4 +804,4 @@ También quedan fuera de cualquier replay: `20260915000003_subscription_events` 
 
 **No reaplicar ninguna versión registrada.** La serie payout quedó instalada pero **no habilitada**: `payout_claims`/`payout_claim_payments` vacías, `payout_logs=0`, `weekly-payouts` suspendido y sin invocaciones. No se hizo backfill ni se modificaron los cinco pagos existentes.
 
-**Riesgo residual:** `payout_logs` conserva grants históricos a `anon`/`authenticated` con policies que solo permiten `security_platform_admin()`; considerar hardening posterior. El evento `success` histórico sin `metadata.source='webhook'` sigue sin revalidar. La validación con JWT admin real y el despliegue/verificación Netlify-Render quedan como aceptación final.
+**Riesgo residual:** `payout_logs` conserva grants históricos a `anon`/`authenticated` con policies que solo permiten `security_platform_admin()`; considerar hardening posterior. El evento `success` histórico sin `metadata.source='webhook'` sigue sin revalidar. La validación con JWT admin real queda como aceptación final. Netlify confirmó el deploy `915aa41` en `main` (READY, 200) y Render `/health` responde 200; Render no expone el commit exacto.
