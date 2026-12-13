@@ -1,5 +1,6 @@
 /// <reference types="vitest" />
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { configDefaults } from 'vitest/config';
 import react from '@vitejs/plugin-react-swc';
 import path from 'path';
 import { readFileSync, existsSync } from 'fs';
@@ -171,6 +172,7 @@ export default defineConfig(({ mode }) => {
       environment: 'happy-dom',
       setupFiles: './src/test/setup.ts',
       css: true,
+      exclude: [...configDefaults.exclude, 'supabase/functions/**'],
     },
   };
 });
