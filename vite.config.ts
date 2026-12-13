@@ -56,20 +56,47 @@ function loadBuildEnv() {
   return vars;
 }
 
+const PRIVATE_VITE_KEY_PATTERNS = [
+  /SERVICE_ROLE/i,
+  /SECRET/i,
+  /ACCESS_TOKEN/i,
+  /PRIVATE_KEY/i,
+  /PASSWORD/i,
+  /_API_KEY$/i,
+];
+
+function assertNoPrivateViteSecrets(env: Record<string, string>) {
+  const unsafe = Object.keys(env).filter(
+    (key) =>
+      key.startsWith('VITE_') &&
+      PRIVATE_VITE_KEY_PATTERNS.some((pattern) => pattern.test(key)),
+  );
+  if (unsafe.length > 0) {
+    throw new Error(
+      `Private credentials must not use the VITE_ prefix. Rename them server-side: ${unsafe.sort().join(', ')}`,
+    );
+  }
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
   const buildEnv = loadBuildEnv();
 
   // Merge build env into loaded env (build env takes precedence)
   const merged = { ...env, ...buildEnv };
+  assertNoPrivateViteSecrets(merged);
 
-  const viteEnv = Object.entries(merged).reduce((acc, [key, val]) => {
-    if (key.startsWith('VITE_')) {
-      acc[`import.meta.env.${key}`] = JSON.stringify(val);
-    }
-    return acc;
-  }, {} as Record<string, string>);
+  const buildMeta = {
+    VITE_BUILD_ID: buildEnv.VITE_BUILD_ID || env.VITE_BUILD_ID || '',
+    VITE_COMMIT_HASH: buildEnv.VITE_COMMIT_HASH || env.VITE_COMMIT_HASH || '',
+    VITE_BUILD_TIME: buildEnv.VITE_BUILD_TIME || env.VITE_BUILD_TIME || '',
+  };
+  const buildMetaDefine = Object.fromEntries(
+    Object.entries(buildMeta)
+      .filter(([, value]) => value)
+      .map(([key, value]) => [`import.meta.env.${key}`, JSON.stringify(value)]),
+  );
 
   return {
     base: '/',
@@ -101,18 +128,9 @@ export default defineConfig(({ mode }) => {
       },
     },
     define: {
-      ...viteEnv,
+      ...buildMetaDefine,
       __SERVER_FORWARD_CONSOLE__: 'false',
       'import.meta.env.MODE': JSON.stringify(mode),
-      'process.env': Object.entries(merged).reduce((prev, [key, val]) => {
-        if (key.startsWith('VITE_')) {
-          return {
-            ...prev,
-            [key]: val
-          };
-        }
-        return prev;
-      }, {}),
     },
     server: {
       host: '::',

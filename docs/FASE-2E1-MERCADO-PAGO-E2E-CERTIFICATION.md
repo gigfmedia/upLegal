@@ -17,7 +17,7 @@ No se pudo ejecutar pago REAL en Mercado Pago Sandbox por falta de token TEST. I
 - **Frontend URL:** `http://localhost:3001` (`VITE_APP_URL`, `FRONTEND_URL`)
 - **Backend URL:** `http://localhost:3000` (`VITE_API_BASE_URL`, `VITE_API_URL`)
 - **Mercado Pago env:** `production` (`MERCADOPAGO_ENV=production`, `VITE_MERCADOPAGO_ENV=production`)
-- **Token utilizado:** `APP_USR-...` (prod, `MERCADOPAGO_ACCESS_TOKEN`, `VITE_MERCADOPAGO_ACCESS_TOKEN`) — **no TEST**
+- **Token utilizado:** `APP_USR-...` (prod, `MERCADOPAGO_ACCESS_TOKEN`) — **no TEST**
 - **Sandbox flag:** `VITE_MERCADOPAGO_SANDBOX=true` (mismatch: flag sandbox true pero token prod)
 - **Webhook URL:** `https://uplegal-service.onrender.com/api/mercadopago/webhook` (`MERCADOPAGO_WEBHOOK_URL`, `resolveWebhookUrl` fallback `VITE_API_BASE_URL`)
 - **Supabase:** `https://lgxsfmvyjctxehwslvyw.supabase.co` (anon + service_role `sb_secret_...` válido)
@@ -134,7 +134,7 @@ No se modificó `bookings.status` a `confirmed` (requiere webhook approved). `bo
 
 ## Recommendation
 
-1. Proveer `MERCADOPAGO_ACCESS_TOKEN=TEST-...` + `VITE_MERCADOPAGO_ACCESS_TOKEN=TEST-...` sandbox y `MERCADOPAGO_WEBHOOK_URL` accesible desde MP (ngrok o staging).
+1. Proveer `MERCADOPAGO_ACCESS_TOKEN=TEST-...` sandbox y `MERCADOPAGO_WEBHOOK_URL` accesible desde MP (ngrok o staging).
 2. Re-ejecutar `ScheduleModal → bookings → bookingId → create-payment → MP sandbox approved → webhook → bookings confirmed → BookingSuccessPage` con `bookingId` y verificar `appointments nuevos =0`.
 3. No hacer `DROP appointments` hasta 30-day no-write + `payments` 100% `booking_id` (actual 0/5).
 
