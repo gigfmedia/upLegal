@@ -58,7 +58,7 @@ describe('FASE 2A — Migration static audit', () => {
 // Integration checks — run against anon/service_role if env available (Vite env)
 const supabaseUrl = (import.meta as any).env?.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const anonKey = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-const serviceRoleKey = (import.meta as any).env?.VITE_SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_SERVICE_ROLE_KEY;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SERVICE_ROLE_KEY;
 
 describe('FASE 2A — Anonymous / service_role behaviour', () => {
   const anon = supabaseUrl && anonKey ? createClient(supabaseUrl, anonKey) : null;

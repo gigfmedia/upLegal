@@ -1483,7 +1483,7 @@ app.post('/create-payment', async (req, res) => {
     const isJwt = mpAccessToken.startsWith('eyJ');
 
     if (isJwt) {
-      console.error('CRITICAL CONFIG ERROR: VITE_MERCADOPAGO_ACCESS_TOKEN appears to be a Supabase Key (JWT)!');
+      console.error('CRITICAL CONFIG ERROR: MERCADOPAGO_ACCESS_TOKEN appears to be a Supabase Key (JWT)!');
       throw new Error('Server Config Error: MercadoPago Token is invalid');
     }
 
@@ -4006,7 +4006,7 @@ app.post('/api/mercadopago/webhook', async (req, res) => {
       console.log('About to fetch payment from MercadoPago', paymentId);
 
       let payment = null;
-      for (const token of [mercadopagoAccessToken, process.env.VITE_MERCADOPAGO_ACCESS_TOKEN].filter(Boolean)) {
+      for (const token of [mercadopagoAccessToken].filter(Boolean)) {
         try {
           const response = await fetch(
             `https://api.mercadopago.com/v1/payments/${paymentId}`,

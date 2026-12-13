@@ -2,12 +2,12 @@ import { NextApiRequest, NextApiResponse } from 'next';
 import { createClient } from '@supabase/supabase-js';
 import axios from 'axios';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-const supabaseKey = import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY || '';
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '';
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const MP_CLIENT_ID = import.meta.env.VITE_MERCADOPAGO_CLIENT_ID || '';
-const MP_CLIENT_SECRET = import.meta.env.VITE_MERCADOPAGO_CLIENT_SECRET || '';
+const MP_CLIENT_ID = process.env.MERCADOPAGO_CLIENT_ID || '';
+const MP_CLIENT_SECRET = process.env.MERCADOPAGO_CLIENT_SECRET || '';
 
 interface OAuthResponse {
   access_token: string;
@@ -44,7 +44,7 @@ export default async function handler(
           client_secret: MP_CLIENT_SECRET,
           grant_type: 'authorization_code',
           code,
-          redirect_uri: `${import.meta.env.VITE_APP_URL}/api/mercadopago/oauth/callback`,
+          redirect_uri: `${process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL}/api/mercadopago/oauth/callback`,
         },
         headers: {
           'Content-Type': 'application/json',

@@ -31,7 +31,7 @@ describe('FASE 2B — Migration static', () => {
 
 describe('FASE 2B — Schema via live DB', () => {
   const url = (import.meta as any).env?.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const serviceKey = process.env.SERVICE_ROLE_KEY || (import.meta as any).env?.SERVICE_ROLE_KEY || process.env.SERVICE_ROLE_KEY || (import.meta as any).env?.VITE_SUPABASE_SERVICE_ROLE_KEY;
+  const serviceKey = process.env.SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   // Prefer sb_secret (SERVICE_ROLE_KEY) over truncated JWT in .env.local
   const client = url && serviceKey ? createClient(url, serviceKey) : null;
 
