@@ -1,5 +1,4 @@
 import { retiredAITrialInvite } from './server/retiredAITrialInvite.mjs';
-import { createMercadoPagoTokenDiagnosticHandler } from './server/mercadopagoTokenDiagnostic.mjs';
 import { createAIMetering } from './server/ai/metering.mjs';
 import { serverPayloadTooLargeMiddleware } from './server/ai/payloadLimit.mjs';
 import { PRO_AI_ALLOWANCE, PLUS_AI_ALLOWANCE, commercialQuotaForPlan, FREE_CASE_ALLOWANCE, freeQuotaForPlan } from './server/ai/proAllowance.mjs';
@@ -4196,19 +4195,6 @@ app.post('/api/mercadopago/reconcile/:paymentId', async (req, res) => {
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
-
-// GET /api/admin/diagnostics/mercadopago-token
-// Temporal: verifica que MERCADOPAGO_ACCESS_TOKEN autentique contra Mercado Pago.
-// No acepta tokens/URLs del usuario y solo devuelve PASS/FAIL + código del proveedor.
-// Solo se registra en runtime Render fuera de previews de PR: no queda expuesta
-// en local/dev/test ni en pull request environments.
-if (process.env.RENDER === 'true' && process.env.IS_PULL_REQUEST !== 'true') {
-  app.get(
-    '/api/admin/diagnostics/mercadopago-token',
-    requireAdmin,
-    (req, res) => createMercadoPagoTokenDiagnosticHandler({ fetchImpl: fetch })(req, res),
-  );
-}
 
 // GET /api/admin/booking-leads-count
 // Returns booking_leads count + daily timestamps using service role key (bypasses RLS)
