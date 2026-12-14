@@ -3,33 +3,22 @@ import type { APIRoute } from 'astro';
 import { Resend } from 'resend';
 import { getLawyerServicesEmail } from '@/lib/emails/lawyerServicesEmail';
 
-const importMetaEnv = typeof import.meta !== 'undefined' && import.meta?.env ? import.meta.env : {};
-const processEnv = typeof process !== 'undefined' ? process.env : {};
-
-const resendApiKey =
-  importMetaEnv.VITE_RESEND_API_KEY ||
-  processEnv.VITE_RESEND_API_KEY ||
-  processEnv.RESEND_API_KEY;
+const resendApiKey = process.env.RESEND_API_KEY;
 
 if (!resendApiKey) {
-  console.error('❌ Error: VITE_RESEND_API_KEY (or RESEND_API_KEY) is not set in environment variables');
+  console.error('❌ Error: RESEND_API_KEY is not set in environment variables');
   throw new Error('Email service is not properly configured');
 }
 
 const resend = new Resend(resendApiKey);
 
 const supabaseUrl =
-  importMetaEnv.VITE_SUPABASE_URL ||
-  importMetaEnv.VITE_PUBLIC_SUPABASE_URL ||
-  processEnv.VITE_SUPABASE_URL ||
-  processEnv.VITE_PUBLIC_SUPABASE_URL ||
-  processEnv.NEXT_PUBLIC_SUPABASE_URL ||
-  processEnv.SUPABASE_URL;
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  process.env.SUPABASE_URL;
 
 const supabaseKey =
-  importMetaEnv.VITE_SUPABASE_SERVICE_ROLE_KEY ||
-  processEnv.VITE_SUPABASE_SERVICE_ROLE_KEY ||
-  processEnv.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SERVICE_ROLE_KEY;
 
 if (!supabaseUrl || !supabaseKey) {
   console.error('❌ Error: Supabase environment variables are missing');

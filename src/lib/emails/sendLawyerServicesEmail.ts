@@ -3,12 +3,9 @@ import { getLawyerServicesEmail } from './lawyerServicesEmail';
 
 // Get the Resend API key lazily (don't throw at module level — would crash the entire app)
 const getResendApiKey = () => {
-  const key =
-    (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_RESEND_API_KEY : undefined) ||
-    process.env?.VITE_RESEND_API_KEY ||
-    process.env?.RESEND_API_KEY;
+  const key = typeof process !== 'undefined' ? process.env?.RESEND_API_KEY : undefined;
   if (!key) {
-    throw new Error('Email service is not properly configured: VITE_RESEND_API_KEY is not set');
+    throw new Error('Email service is not properly configured: RESEND_API_KEY is not set');
   }
   return key;
 };
