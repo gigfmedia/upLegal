@@ -19,6 +19,9 @@ export interface Profile {
   languages: string[];
   availability: string | null;
   verified: boolean;
+  pjud_registry_match?: boolean;
+  identity_verified?: boolean;
+  identity_verification_status?: 'pending' | 'verified' | 'rejected' | null;
   available_for_hire: boolean;
   bar_number: string | null;
   meet_link: string | null;

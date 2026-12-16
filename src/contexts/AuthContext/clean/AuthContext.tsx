@@ -25,7 +25,7 @@ export interface UserData {
   lastName: string;
   role: UserRole;
   rut?: string; // Optional RUT for lawyer registration
-  pjudVerified?: boolean; // Optional verification status
+  pjudVerified?: boolean; // Optional verification status (legacy UI)
 }
 
 export // Interface for database profile with all fields
@@ -207,8 +207,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             first_name: firstName,
             last_name: lastName,
             role: userData.role,
-            rut: userData.rut || null,
-            pjud_verified: userData.pjudVerified || false,
             email_redirect_to: `${window.location.origin}/auth/callback`,
           },
           emailRedirectTo: `${window.location.origin}/auth/callback`,
@@ -249,8 +247,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         last_name: lastName,
         display_name: displayName,
         role: userData.role,
-        rut: userData.rut || null,
-        pjud_verified: userData.pjudVerified || false,
         has_used_free_consultation: false,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -509,7 +505,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         education: 'education' in profile ? safeTrim(profile.education) : undefined,
         university: 'university' in profile ? safeTrim(profile.university) : undefined,
         bar_association_number: 'bar_association_number' in profile ? safeTrim(profile.bar_association_number) : undefined,
-        rut: 'rut' in profile ? safeTrim(profile.rut) : undefined,
         avatar_url: 'avatar_url' in profile ? safeTrim(profile.avatar_url) : undefined,
         // Arrays
         specialties: 'specialties' in profile && Array.isArray(profile.specialties) 
@@ -527,7 +522,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ? safeNumber(profile.hourly_rate_clp)
           : undefined,
         // Booleans
-        pjud_verified: 'pjud_verified' in profile ? Boolean(profile.pjud_verified) : undefined,
         available_for_hire: 'available_for_hire' in profile ? Boolean(profile.available_for_hire) : undefined,
         // Other fields
         certifications: 'certifications' in profile ? processCertifications(profile.certifications) : undefined,

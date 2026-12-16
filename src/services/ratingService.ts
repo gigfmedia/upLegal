@@ -14,42 +14,17 @@ export const ratingService = {
     if (ratingsError) throw ratingsError;
     if (!ratingsData || ratingsData.length === 0) return [];
 
-    // Get user IDs from ratings
-    const userIds = [...new Set(ratingsData.map(r => r.user_id))];
-    
-    // Get user profiles
-    const { data: profilesData, error: profilesError } = await supabase
-      .from('profiles')
-      .select('*')
-      .in('id', userIds);
-
-    if (profilesError) throw profilesError;
-
-    // Create a map of user ID to profile
-    const profilesMap = new Map(
-      (profilesData || []).map(profile => [profile.id, profile])
-    );
-
-    // Combine ratings with user data
-    return (ratingsData || []).map(rating => {
-      const userProfile = profilesMap.get(rating.user_id);
-      return {
-        ...rating,
-        user: userProfile ? {
-          id: userProfile.id,
-          email: userProfile.email || '',
-          name: [userProfile.first_name, userProfile.last_name]
-            .filter(Boolean)
-            .join(' ') || 'Usuario anónimo',
-          avatar_url: userProfile.avatar_url
-        } : {
-          id: rating.user_id,
-          email: '',
-          name: 'Usuario anónimo',
-          avatar_url: ''
-        }
-      };
-    });
+    // public_profiles contiene solo abogados. No se consulta para clientes:
+    // las reseñas se presentan como anónimas y sin datos privados.
+    return (ratingsData || []).map(rating => ({
+      ...rating,
+      user: {
+        id: rating.user_id,
+        email: '',
+        name: 'Usuario anónimo',
+        avatar_url: ''
+      }
+    }));
   },
 
   // Get a user's rating for a lawyer

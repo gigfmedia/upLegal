@@ -1,5 +1,6 @@
 import { useState, useCallback, lazy, Suspense } from 'react';
 import { useAuth } from '@/contexts/AuthContext/clean/useAuth';
+import { persistVerificationProof } from '@/services/pjudService';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -85,7 +86,16 @@ export default function ProfileSetupWizard() {
     setRutError(null);
 
     try {
-      const response = await invokeFunction('verify-lawyer', { rut: formData.rut });
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        throw new Error('Debes iniciar sesión para verificar tu RUT');
+      }
+
+      const response = await invokeFunction<{ verified?: boolean; registryMatch?: boolean; pjudRegistryMatch?: boolean; message?: string; verificationProof?: string }>(
+        'verify-lawyer',
+        { rut: formData.rut },
+        { headers: { Authorization: `Bearer ${session.access_token}` } },
+      );
       
       if (!response) throw new Error('No se recibió respuesta del servidor de verificación');
       
@@ -93,18 +103,25 @@ export default function ProfileSetupWizard() {
         throw new Error(response.error.message || 'Error al verificar el RUT');
       }
       
-      if (!response.data?.verified) {
-        throw new Error(response.data?.message || 'La verificación del RUT falló');
+      const payload = response.data;
+      if (!(payload?.registryMatch || payload?.pjudRegistryMatch)) {
+        throw new Error(payload?.message || 'La verificación del RUT falló');
       }
-
+      if (!payload.verificationProof) {
+        throw new Error('No se pudo emitir la prueba de verificación del RUT.');
+      }
+      const persisted = await persistVerificationProof(payload.verificationProof);
+      if (!persisted.success) {
+        throw new Error(persisted.message || 'No se pudo guardar la verificación del RUT.');
+      }
       setFormData(prev => ({
         ...prev,
-        pjud_verified: true
+        pjud_verified: false
       }));
 
       toast({
-        title: '¡Verificación exitosa!',
-        description: 'Tu RUT ha sido verificado correctamente.',
+        title: 'RUT encontrado en el Poder Judicial',
+        description: 'La verificación de identidad queda pendiente de revisión.',
         variant: 'default',
       });
 
@@ -140,8 +157,6 @@ export default function ProfileSetupWizard() {
         bio: formData.bio || '',
         specialties: formData.specialties ? formData.specialties.split(',').map(s => s.trim()).filter(Boolean) : [],
         hourly_rate_clp: Number(formData.hourlyRate) || 0,
-        rut: formData.rut || null,
-        pjud_verified: formData.pjud_verified || false,
         experience_years: Number(formData.experienceYears) || 0,
         education: formData.education || '',
         bar_number: formData.barNumber || '',

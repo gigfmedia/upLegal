@@ -41,27 +41,17 @@ export function LawyerReviewsSection({ lawyerId, lawyerName }: LawyerReviewsSect
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      
-      // Load client data for each review
-      const reviewsWithClients = await Promise.all(
-        (reviewsData || []).map(async (review) => {
-          if (review.client_id) {
-            const { data: client } = await supabase
-              .from('profiles')
-              .select('display_name, avatar_url')
-              .eq('id', review.client_id)
-              .single();
-            
-            return {
-              ...review,
-              user: client || { display_name: 'Usuario', avatar_url: null }
-            };
-          }
-          return review;
-        })
-      );
 
-      setReviews(reviewsWithClients);
+      // public_profiles contiene solo abogados. Los clientes se muestran como
+      // anónimos de forma explícita, sin consultas N+1 ni datos personales.
+      setReviews((reviewsData || []).map((review) => ({
+        ...review,
+        user: {
+          id: review.client_id || `review-${review.id}`,
+          display_name: 'Usuario anónimo',
+          avatar_url: null,
+        },
+      })));
 
       // Calculate stats from approved reviews only
       if (reviewsData && reviewsData.length > 0) {

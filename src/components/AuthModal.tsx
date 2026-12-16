@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useAuth } from "@/contexts/AuthContext/clean/useAuth";
-import { Scale, Loader2, Eye, EyeOff, Key, Check, CheckCircle2, Info, XCircle, MailCheck, Mail } from "lucide-react";
+import { Scale, Loader2, Eye, EyeOff, Key, Check, CheckCircle2, Clock, Info, XCircle, MailCheck, Mail } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
@@ -69,7 +69,7 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
     rut: '',
     role: 'client' as 'client' | 'lawyer',
   });
-  const [rutVerificationStatus, setRutVerificationStatus] = useState<'idle' | 'verifying' | 'verified' | 'error'>('idle');
+  const [rutVerificationStatus, setRutVerificationStatus] = useState<'idle' | 'verifying' | 'registry_match' | 'error'>('idle');
   const [rutError, setRutError] = useState<string | null>(null);
   const { toast } = useToast();
   const [error, setError] = useState('');
@@ -248,21 +248,20 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
       }
       
       // Verify with PJUD using Supabase function
-      const result = await verifyRutWithPJUD(rut, fullName);
+      const result = await verifyRutWithPJUD(rut, fullName, { authenticate: false });
       
       if (!result.valid) {
         setRutVerificationStatus('error');
-        return { 
-          isValid: false, 
-          message: result.message || 'RUT no encontrado en el registro del Poder Judicial. Verifica que el RUT y nombre coincidan con tu registro oficial.' 
+        return {
+          isValid: false,
+          message: result.message || 'RUT no encontrado en el registro del Poder Judicial. Verifica que el RUT y nombre coincidan con tu registro oficial.'
         };
       }
-      
-      // If we get here, RUT is valid and verified in PJUD
-      setRutVerificationStatus('verified');
-      return { 
+
+      setRutVerificationStatus('registry_match');
+      return {
         isValid: true,
-        message: result.message || 'RUT verificado correctamente en el Poder Judicial'
+        message: result.message || 'RUT encontrado en el Poder Judicial. La verificación de identidad queda pendiente de revisión.'
       };
       
     } catch (error) {
@@ -441,17 +440,6 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
       setConsentError(CONSENT_ERROR);
       throw new Error(CONSENT_ERROR);
     }
-    // Check if email already exists in auth.users
-    const { data: existingUser } = await supabase
-      .from('profiles')
-      .select('email')
-      .ilike('email', formData.email)
-      .maybeSingle();
-
-    if (existingUser) {
-      throw new Error('Este correo electrónico ya está registrado.');
-    }
-
     // Validate form data for signup
     if (formData.password !== formData.confirmPassword) {
       throw new Error('Las contraseñas no coinciden');
@@ -485,29 +473,7 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
         throw new Error('Por favor verifica tu RUT');
       }
 
-      // Check if RUT or email is already registered
-      const { data: existingLawyer, error: checkError } = await supabase
-        .from('profiles')
-        .select('id, first_name, last_name, pjud_verified, email, rut')
-        .or(`and(rut.eq.${formData.rut}),and(email.eq.${formData.email})`)
-        .maybeSingle();
-
-      if (checkError) {
-        console.error('Error checking duplicate RUT/Email:', checkError);
-        throw new Error('Error al verificar la información. Por favor, inténtalo de nuevo.');
       }
-
-      if (existingLawyer) {
-        if (existingLawyer.email?.toLowerCase() === formData.email.toLowerCase()) {
-          throw new Error('Este correo electrónico ya está registrado.');
-        } else {
-          const lawyerName = existingLawyer.first_name && existingLawyer.last_name 
-            ? `${existingLawyer.first_name} ${existingLawyer.last_name}` 
-            : 'otro usuario';
-          throw new Error(`El RUT ${formData.rut} ya está registrado por ${lawyerName} en nuestra plataforma.`);
-        }
-      }
-    }
     
     // Call signup with error handling for duplicate emails/RUTs
     const signupResponse = await signup(
@@ -517,8 +483,6 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
         firstName: formData.firstName.trim(),
         lastName: formData.lastName.trim(),
         role: formData.role,
-        rut: formData.role === 'lawyer' && !aiLanding ? formData.rut : undefined,
-        pjudVerified: formData.role === 'lawyer' && !aiLanding ? rutVerificationStatus === 'verified' : false
       }
     );
     
@@ -547,8 +511,6 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
       firstName: formData.firstName,
       lastName: formData.lastName,
       role: formData.role,
-      rut: formData.role === 'lawyer' && !aiLanding ? formData.rut : undefined,
-      pjudVerified: formData.role === 'lawyer' && !aiLanding ? rutVerificationStatus === 'verified' : false,
       displayName: `${formData.firstName} ${formData.lastName}`.trim() || undefined
     };
 
@@ -1204,7 +1166,7 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
                       required
                       className={`uppercase pr-10 ${
                         rutError ? 'border-red-500' : 
-                        rutVerificationStatus === 'verified' ? 'border-green-500' : ''
+                        rutVerificationStatus === 'registry_match' ? 'border-amber-500' : ''
                       }`}
                       maxLength={12}
                     />
@@ -1230,11 +1192,12 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
                           return;
                         }
                         
-                        // Verify with PJUD - don't require full name, let the server fetch it
-                        const { valid, message, data } = await verifyRutWithPJUD(formData.rut);
-                        
+                        // Lookup anonimo: solo confirma registro PJUD; no devuelve
+                        // nombre ni acredita identidad.
+                        const { valid, message, data } = await verifyRutWithPJUD(formData.rut, undefined, { authenticate: false });
+
                         if (valid) {
-                          setRutVerificationStatus('verified');
+                          setRutVerificationStatus('registry_match');
                           
                           // Auto-fill name and last name if available from PJUD data
                           const nombreFromData = data?.nombre || data?.nombreCompleto || null;
@@ -1273,28 +1236,28 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
                                 }));
                                 
                                 toast({
-                                  title: 'Abogado verificado',
-                                  description: `RUT verificado. Nombre completado: ${nombreCompleto}`,
+                                  title: 'Registro PJUD encontrado',
+                                  description: `RUT encontrado en el Poder Judicial. Nombre completado: ${nombreCompleto}. La verificación de identidad queda pendiente de revisión.`,
                                   variant: 'default'
                                 });
                               } else {
                                 toast({
-                                  title: 'Abogado verificado',
-                                  description: message || 'Tu RUT ha sido verificado exitosamente en el registro del Poder Judicial.',
+                                  title: 'Registro PJUD encontrado',
+                                  description: message || 'RUT encontrado en el Poder Judicial. La verificación de identidad queda pendiente de revisión.',
                                   variant: 'default'
                                 });
                               }
                             } else {
                               toast({
-                                title: 'Abogado verificado',
-                                description: message || 'Tu RUT ha sido verificado exitosamente en el registro del Poder Judicial.',
+                                title: 'Registro PJUD encontrado',
+                                description: message || 'RUT encontrado en el Poder Judicial. La verificación de identidad queda pendiente de revisión.',
                                 variant: 'default'
                               });
                             }
                           } else {
                             toast({
-                              title: 'Abogado verificado',
-                              description: message || 'Tu RUT ha sido verificado exitosamente en el registro del Poder Judicial.',
+                              title: 'Registro PJUD encontrado',
+                              description: message || 'RUT encontrado en el Poder Judicial. La verificación de identidad queda pendiente de revisión.',
                               variant: 'default'
                             });
                           }
@@ -1302,7 +1265,7 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
                           setRutVerificationStatus('error');
                           setRutError(message || 'No se encontró el abogado en los registros del PJUD');
                           toast({
-                            title: 'No verificado',
+                            title: 'RUT no encontrado en PJUD',
                             description: message || 'No se encontró tu registro como abogado en el Poder Judicial',
                             variant: 'destructive'
                           });
@@ -1325,10 +1288,10 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
                         <Loader2 className="h-4 w-4 animate-spin mr-2" />
                         Verificando...
                       </>
-                    ) : rutVerificationStatus === 'verified' ? (
+                    ) : rutVerificationStatus === 'registry_match' ? (
                       <>
-                        <CheckCircle2 className="h-4 w-4 mr-2 text-green-500" />
-                        Verificado
+                        <Clock className="h-4 w-4 mr-2 text-amber-600" />
+                        PJUD encontrado
                       </>
                     ) : (
                       'Verificar RUT'
@@ -1343,9 +1306,9 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
                     Formato de RUT inválido. Usa el formato: 12.345.678-9
                   </p>
                 )}
-                {rutVerificationStatus === 'verified' && (
-                  <p className="text-xs text-green-600 mt-1">
-                    Verificado como abogado en el registro del Poder Judicial
+                {rutVerificationStatus === 'registry_match' && (
+                  <p className="text-xs text-amber-700 mt-1">
+                    Registro encontrado en el Poder Judicial. La verificación de identidad queda pendiente de revisión.
                   </p>
                 )}
               </div>

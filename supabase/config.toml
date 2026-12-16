@@ -339,3 +339,6 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 
 [functions.google-auth]
 verify_jwt = false
+
+[functions.verify-lawyer]
+verify_jwt = true

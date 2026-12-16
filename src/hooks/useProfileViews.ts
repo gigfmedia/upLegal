@@ -46,7 +46,7 @@ export function useProfileViews(userId: string | undefined, range: ProfileViewsR
       const rangeDays = getRangeDays(range);
 
       const { data: profile } = await supabase
-        .from('profiles')
+        .from('public_profiles')
         .select('role')
         .eq('user_id', userId)
         .single();

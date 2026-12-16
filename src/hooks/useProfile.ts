@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from "@/lib/supabaseClient";
 import { useToast } from "@/hooks/use-toast";
-import { calculateProfileCompletion } from "@/utils/profileCompletion";
+import { Profile } from '@/hooks/useProfile';
+import { ProfileCompletion } from '@/components/ProfileCompletion';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 
-// Define a more flexible Json type that can handle nested objects and arrays
 type Json = 
   | string 
   | number 
@@ -14,7 +15,6 @@ type Json =
   | Record<string, unknown>;
 
 export interface Profile {
-  // Basic profile info
   id: string;
   user_id: string;
   first_name: string | null;
@@ -29,12 +29,8 @@ export interface Profile {
   specialties: string[] | null;
   hourly_rate_clp: number | null;
   contact_fee_clp: number | null;
-  
-  // Payment fields
   payment_method?: string | null;
   payment_status?: 'unverified' | 'pending' | 'verified' | 'rejected' | null;
-  
-  // Profile metadata
   response_time?: string | null;
   satisfaction_rate?: number | null;
   languages?: string[] | null;
@@ -53,16 +49,12 @@ export interface Profile {
   experience_years?: number | null;
   rating?: number;
   review_count?: number;
-  has_used_free_consultation?: boolean;
-  
-  // Settings
+  has_used_free_consultation?: boolean; 
   visibility_settings?: {
     profile_visible: boolean;
     show_online_status: boolean;
     allow_direct_messages: boolean;
   } | null;
-  
-  // Verification
   verification_documents?: {
     id_verification?: {
       status: 'pending' | 'approved' | 'rejected' | 'not_uploaded';
@@ -77,8 +69,6 @@ export interface Profile {
       verified_at?: string | null;
     };
   } | null;
-  
-  // Timestamps
   created_at: string;
   updated_at: string | null;
 }
@@ -95,48 +85,6 @@ export interface LawyerService {
   requires_quote?: boolean;
 }
 
-// Define the database profile type
-interface DatabaseProfile {
-  id: string;
-  user_id: string;
-  first_name: string | null;
-  last_name: string | null;
-  display_name: string | null;
-  avatar_url: string | null;
-  bio: string | null;
-  location: string | null;
-  phone: string | null;
-  website: string | null;
-  role: 'client' | 'lawyer';
-  specialties: string[] | null;
-  hourly_rate_clp: number | null;
-  contact_fee_clp: number | null;
-  payment_method?: string | null;
-  payment_status?: 'unverified' | 'pending' | 'verified' | 'rejected' | null;
-  visibility_settings?: {
-    profile_visible: boolean;
-    show_online_status: boolean;
-    allow_direct_messages: boolean;
-  } | null;
-  verification_documents?: {
-    id_verification?: {
-      status: 'pending' | 'approved' | 'rejected' | 'not_uploaded';
-      rejection_reason?: string | null;
-      verified_at?: string | null;
-    };
-    bar_verification?: {
-      status: 'pending' | 'approved' | 'rejected' | 'not_uploaded';
-      bar_number: string;
-      state: string;
-      rejection_reason?: string | null;
-      verified_at?: string | null;
-    };
-  } | null;
-  created_at?: string;
-  updated_at?: string | null;
-  [key: string]: unknown; // Allow additional properties
-}
-
 export function useProfile(userId?: string) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [services, setServices] = useState<LawyerService[]>([]);
@@ -146,6 +94,7 @@ export function useProfile(userId?: string) {
 
   const fetchServices = useCallback(async (id: string) => {
     try {
+      setLoading(true);
       const { data, error } = await supabase
         .from('lawyer_services')
         .select('*')
@@ -157,20 +106,7 @@ export function useProfile(userId?: string) {
         return [];
       }
 
-      // Define a type for the service data from the database
-      interface DatabaseService {
-        id?: string;
-        lawyer_user_id: string;
-        title: string;
-        description: string;
-        price_clp: number;
-        delivery_time: string;
-        features: string[] | string | null;
-        available: boolean;
-        [key: string]: unknown;
-      }
-
-      const servicesData = (data as DatabaseService[] || []).map((service) => ({
+      const servicesData = (data || []).map((service) => ({
         ...service,
         features: Array.isArray(service.features) 
           ? service.features 
@@ -183,99 +119,52 @@ export function useProfile(userId?: string) {
       return servicesData;
     } catch (error) {
       console.error('Error in fetchServices:', error);
-      toast({
-        variant: "destructive",
-        title: "Error",
-        description: "Could not fetch services. Please try again.",
-      });
       return [];
+    } finally {
+      setLoading(false);
     }
   }, [toast]);
 
   const fetchProfile = useCallback(async (id: string) => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('profiles')
+      // 1️⃣ Datos públicos mediante vista (solo campos visibles)
+      const { data: publicProfile, error: pubErr } = await supabase
+        .from('public_profiles')
         .select('*')
         .eq('user_id', id)
         .single<DatabaseProfile>();
 
-      if (error || !data) {
-        console.error('Error fetching profile:', error);
-        setError('Failed to load profile');
-        return null;
-      }
+      // 2️⃣ Datos privados mediante RPC segura (solo campos necesarios para el perfil propio)
+      const { data: privateProfile, error: privErr } = await supabase.rpc('public.get_my_private_profile');
 
-      // Convert the database profile to our Profile type
-      // Helper to safely parse JSON strings that might be returned from Supabase
-      const safeParseJsonString = (val: any) => {
-        if (typeof val === 'string') {
-          try {
-            const parsed = JSON.parse(val);
-            if (typeof parsed === 'string') return parsed;
-          } catch {
-            // Not a JSON string or not a string literal
-          }
-        }
-        return val;
-      };
-
-      // Convert the database profile to our Profile type with proper type safety
+      // Fusionar ambos resultados; si privateProfile falla, usamos solo los datos públicos
       const profileData: Profile = {
-        ...data,
-        // Required fields with defaults
-        id: data.id || '',
-        user_id: data.user_id || '',
-        first_name: data.first_name || null,
-        last_name: data.last_name || null,
-        display_name: data.display_name || null,
-        avatar_url: data.avatar_url || null,
-        bio: data.bio || null,
-        location: data.location || null,
-        phone: data.phone || null,
-        website: data.website || null,
-        role: data.role || 'client',
-        specialties: data.specialties || null,
-        hourly_rate_clp: data.hourly_rate_clp || null,
-        contact_fee_clp: data.contact_fee_clp || null,
-        
-        // Payment fields
-        
-        // Profile metadata
-        response_time: data.response_time as string || null,
-        satisfaction_rate: data.satisfaction_rate as number || null,
-        languages: (data.languages as string[]) || [],
-        availability: data.availability as string || null,
-        verified: !!data.verified,
-        available_for_hire: !!data.available_for_hire,
-        bar_association_number: data.bar_association_number as string || null,
-        meet_link: data.meet_link as string || null,
-        education: safeParseJsonString(data.education) as string | Record<string, unknown> || null,
-        university: data.university as string || null,
-        study_start_year: data.study_start_year as number | string || null,
-        study_end_year: data.study_end_year as number | string || null,
-        certifications: safeParseJsonString(data.certifications) as string | Record<string, unknown> || null,
-        rut: data.rut as string || null,
-        pjud_verified: !!data.pjud_verified,
-        experience_years: data.experience_years as number || null,
-        rating: data.rating as number || 0,
-        review_count: data.review_count as number || 0,
-        has_used_free_consultation: !!data.has_used_free_consultation,
-        
-        // Settings
-        visibility_settings: (data.visibility_settings as any) || {
-          profile_visible: true,
-          show_online_status: true,
-          allow_direct_messages: true
-        },
-        
-        // Verification
-        verification_documents: (data.verification_documents as any) || null,
-        
-        // Timestamps
-        created_at: data.created_at as string || new Date().toISOString(),
-        updated_at: data.updated_at as string || new Date().toISOString()
+        id: id,
+        user_id: id,
+        first_name: publicProfile?.first_name ?? null,
+        last_name: publicProfile?.last_name ?? null,
+        display_name: publicProfile?.display_name ?? null,
+        avatar_url: publicProfile?.avatar_url ?? null,
+        bio: privateProfile?.data?.bio ?? publicProfile?.bio ?? null,
+        location: privateProfile?.data?.location ?? publicProfile?.location ?? null,
+        phone: privateProfile?.data?.phone ?? publicProfile?.phone ?? null,
+        website: privateProfile?.data?.website ?? publicProfile?.website ?? null,
+        specialties: privateProfile?.data?.specialties ?? publicProfile?.specialties ?? null,
+        hourly_rate_clp: publicProfile?.hourly_rate_clp ?? null,
+        response_time: publicProfile?.response_time ?? null,
+        satisfaction_rate: publicProfile?.satisfaction_rate ?? null,
+        languages: publicProfile?.languages ?? null,
+        availability: publicProfile?.availability ?? null,
+        verified: Boolean(publicProfile?.verified ?? false),
+        pjud_registry_match: Boolean(publicProfile?.pjud_registry_match ?? false),
+        identity_verified: Boolean(privateProfile?.data?.identity_verified ?? publicProfile?.identity_verified ?? false),
+        identity_verification_status: privateProfile?.data?.identity_verification_status ?? publicProfile?.identity_verification_status ?? null,
+        available_for_hire: Boolean(publicProfile?.available_for_hire ?? false),
+        bar_number: publicProfile?.bar_number ?? null,
+        // meet_link y verification_documents NO se exponen en la carga pública por privacidad
+        created_at: publicProfile?.created_at || new Date().toISOString(),
+        updated_at: publicProfile?.updated_at || null
       };
 
       setProfile(profileData);
@@ -284,141 +173,82 @@ export function useProfile(userId?: string) {
     } catch (error) {
       console.error('Error in fetchProfile:', error);
       setError('An error occurred while fetching profile');
-      toast({
-        variant: "destructive",
-        title: "Error",
-        description: "Could not fetch profile data. Please try again.",
-      });
       return null;
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, []);
 
-  useEffect(() => {
-    if (userId) {
-      fetchProfile(userId);
-      fetchServices(userId);
-    }
-  }, [userId, fetchProfile, fetchServices]);
-
-  // Define a type for the updates that can be sent to the database
-  type ProfileUpdate = Omit<Partial<Profile>, 'verification_documents' | 'visibility_settings' | 'certifications' | 'education'> & {
-    verification_documents?: Json;
-    certifications?: Json;
-    education?: Json;
-    visibility_settings?: {
-      profile_visible: boolean;
-      show_online_status: boolean;
-      allow_direct_messages: boolean;
-    };
-  };
-
-  const updateProfile = useCallback(async (updates: ProfileUpdate) => {
+  const updateProfile = useCallback(async (profile: Partial<Profile>) => {
     if (!profile) return null;
     
     try {
-      setLoading(true);
-      const { data, error } = await supabase
-        .from('profiles')
-        .update(updates)
-        .eq('id', profile.id)
-        .select()
-        .single<DatabaseProfile>();
-
-      if (error || !data) {
-        console.error('Error updating profile:', error);
-        throw error || new Error('Failed to update profile');
-      }
-
-      const updatedProfile: Profile = {
-        ...data,
-        role: data.role || 'client',
-        visibility_settings: data.visibility_settings ?? {
-          profile_visible: true,
-          show_online_status: true,
-          allow_direct_messages: true
-        },
-        verification_documents: data.verification_documents ?? null,
-        created_at: data.created_at || new Date().toISOString(),
-        updated_at: data.updated_at || new Date().toISOString(),
-        response_time: null,
-        satisfaction_rate: null,
-        languages: (data.languages as string[]) || [],
-        availability: data.availability as string || null,
-        verified: !!data.verified,
-        available_for_hire: !!data.available_for_hire,
-        bar_association_number: data.bar_association_number as string || null,
-        meet_link: data.meet_link as string || null,
-        education: data.education as string | Record<string, unknown> || null,
-        university: data.university as string || null,
-        study_start_year: data.study_start_year as number | string || null,
-        study_end_year: data.study_end_year as number | string || null,
-        certifications: data.certifications as string | Record<string, unknown> || null,
-        rut: data.rut as string || null,
-        pjud_verified: !!data.pjud_verified,
-        experience_years: data.experience_years as number || null,
-        rating: data.rating as number || 0,
-        review_count: data.review_count as number || 0,
-        has_used_free_consultation: !!data.has_used_free_consultation
-      };
-
-      setProfile(updatedProfile);
-      
-      // Refresh services if needed
-      if (userId) {
-        await fetchServices(userId);
-      }
-      
-      toast({
-        title: "Success",
-        description: "Profile updated successfully"
+      // Build object with only allowed fields for update_my_profile RPC
+      const allowedKeys = [
+        'display_name','bio','phone','location','website',
+        'specialties','languages','experience_years',
+        'hourly_rate_clp','contact_fee_clp',
+        'response_time','satisfaction_rate',
+        'certifications','bar_association_number',
+        'bar_number','education','university',
+        'profile_setup_completed','is_founder'
+      ];
+      const jsonFields = Object.fromEntries(
+        Object.entries(profile).filter(([k]) => allowedKeys.includes(k))
+      );
+      const { error } = await supabase.rpc('public.update_my_profile', {
+        p_fields: jsonFields
       });
+      
+      if (error) {
+        console.error('[Auth] Error updating profile:', error);
+        throw new Error('Error al actualizar el perfil: ' + error.message);
+      }
+      
+      // Refresh user data
+      const { data: { user: authUser }, error: userError } = await supabase.auth.getUser();
+      
+      if (userError) {
+        console.error('[Auth] Error getting updated user:', userError);
+        throw new Error('No se pudo obtener la información actualizada del usuario');
+      }
+      
+      if (!authUser) {
+        throw new Error('No se encontró el usuario autenticado');
+      }
+      
+      return await loadUserProfile(authUser);
+    } catch (error) {
+      console.error('[Auth] Error in updateProfile:', error);
+      throw error instanceof Error ? error : new Error('Error desconocido al actualizar el perfil');
+    }
+  }, [user, loadUserProfile]);
+
+  const refreshUser = useCallback(async (): Promise<Profile> => {
+    if (!user) {
+      throw new Error('No hay un usuario autenticado para actualizar');
+    }
+    
+    try {
+      const { data: { user: authUser }, error } = await supabase.auth.getUser();
+      if (error) throw error;
+      
+      if (!authUser) {
+        throw new Error('No se pudo obtener la información del usuario autenticado');
+      }
+      
+      const updatedProfile = await loadUserProfile(authUser);
+      
+      if (!updatedProfile) {
+        throw new Error('No se pudo cargar el perfil actualizado del usuario');
+      }
       
       return updatedProfile;
     } catch (error) {
-      console.error('Error in updateProfile:', error);
-      toast({
-        variant: "destructive",
-        title: "Error",
-        description: "Could not update profile. Please try again.",
-      });
-      throw error;
-    } finally {
-      setLoading(false);
+      console.error('Error refreshing user:', error);
+      throw error instanceof Error ? error : new Error('Error desconocido al actualizar el usuario');
     }
-  }, [profile, toast, userId, fetchServices]);
-
-  const createService = useCallback(async (service: Omit<LawyerService, 'id' | 'lawyer_user_id'>) => {
-    if (!profile) return null;
-    
-    try {
-      setLoading(true);
-      const { data, error } = await supabase
-        .from('lawyer_services')
-        .insert([{ ...service, lawyer_user_id: profile.user_id }])
-        .select()
-        .single<LawyerService>();
-
-      if (error || !data) {
-        console.error('Error creating service:', error);
-        throw error || new Error('Failed to create service');
-      }
-
-      setServices(prev => [data, ...prev]);
-      return data;
-    } catch (error) {
-      console.error('Error in createService:', error);
-      toast({
-        variant: "destructive",
-        title: "Error",
-        description: "Could not create service. Please try again.",
-      });
-      throw error;
-    } finally {
-      setLoading(false);
-    }
-  }, [profile, toast]);
+  }, [user, loadUserProfile]);
 
   const updateService = useCallback(async (serviceId: string, updates: Partial<LawyerService>) => {
     try {
@@ -427,7 +257,6 @@ export function useProfile(userId?: string) {
         .from('lawyer_services')
         .update(updates)
         .eq('id', serviceId)
-        .select()
         .single<LawyerService>();
 
       if (error || !data) {

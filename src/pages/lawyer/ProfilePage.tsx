@@ -4,6 +4,7 @@ import { invokeFunction } from '@/lib/supabaseFunctions';
 import type { Profile } from '@/contexts/AuthContext/clean/AuthContext';
 import { calculateProfileCompletion } from '@/utils/profileCompletion';
 import { verifyLawyer } from '@/api/verifyLawyer';
+import { persistVerificationProof } from '@/services/pjudService';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -226,13 +227,13 @@ export default function LawyerProfilePage() {
         `${formData.first_name} ${formData.last_name}`.trim()
       );
       
-      if (result?.verified) {
-        // Update local state with verification result
+      if (result?.registryMatch) {
+        // Update local state with pending registry match; identity is verified server-side.
         setFormData(prev => ({
           ...prev,
           rut: currentRut, // Use the stored RUT value
-          pjud_verified: true,
-          verification_message: result.message || 'Verificación exitosa'
+          pjud_verified: false,
+          verification_message: result.message || 'RUT registrado; verificación de identidad pendiente'
         }));
         
         // Update verification status
@@ -241,8 +242,8 @@ export default function LawyerProfilePage() {
         
         // Show success message
         toast({
-          title: '¡Verificación exitosa!',
-          description: result.message || 'Tu RUT ha sido verificado exitosamente.',
+          title: 'RUT encontrado en el Poder Judicial',
+          description: result.message || 'La verificación de identidad queda pendiente de revisión.',
           variant: 'default'
         });
       }
@@ -263,6 +264,7 @@ export default function LawyerProfilePage() {
   // Define the verification response type
   interface VerificationResponse {
     verified: boolean;
+    registryMatch: boolean;
     message: string;
     error?: string;
     details?: Record<string, unknown>;
@@ -286,37 +288,31 @@ export default function LawyerProfilePage() {
       // Call the verifyLawyer function
       const result = await verifyLawyer(rut, fullName);
       
-      if (!result.verified) {
+      if (!result.registryMatch) {
         const errorMsg = result.message || 'El RUT no está registrado como abogado en el sistema.';
         setVerificationStatus('error');
         setRutError(errorMsg);
         return { 
           verified: false, 
+          registryMatch: false,
           message: errorMsg,
           error: errorMsg
         };
       }
       
-      // Update the profile with verification status
-      const { error: updateError } = await supabase
-        .from('profiles')
-        .update({ 
-          rut: rut,
-          pjud_verified: true,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', user?.id);
-      
-      if (updateError) {
-        console.error('Error updating verification status:', updateError);
-        throw new Error('No se pudo guardar la verificación. Por favor, intenta guardar manualmente.');
+      if (!result.verificationProof) {
+        throw new Error('No se pudo emitir la prueba de verificación del RUT.');
       }
-      
-      // Update local state
+      const persisted = await persistVerificationProof(result.verificationProof);
+      if (!persisted.success) {
+        throw new Error(persisted.message || 'No se pudo guardar la verificación.');
+      }
+
+      // Update local state; identity remains pending until server review.
       setFormData(prev => ({
         ...prev,
         rut: rut,
-        pjud_verified: true
+        pjud_verified: false
       }));
       
       // Mark the form as having changes that need to be saved
@@ -324,14 +320,15 @@ export default function LawyerProfilePage() {
       setVerificationStatus('success');
       
       toast({
-        title: 'RUT verificado',
-        description: 'El RUT ha sido verificado exitosamente como abogado.',
+        title: 'RUT encontrado en el Poder Judicial',
+        description: 'La verificación de identidad queda pendiente de revisión.',
         variant: 'default'
       });
       
       return {
-        verified: true,
-        message: 'Verificación exitosa'
+        verified: false,
+        registryMatch: true,
+        message: 'RUT registrado; verificación de identidad pendiente'
       };
       
     } catch (error) {
@@ -358,6 +355,7 @@ export default function LawyerProfilePage() {
       setRutError(errorMessage);
       return {
         verified: false,
+        registryMatch: false,
         message: errorMessage,
         error: errorMessage
       };
@@ -613,8 +611,6 @@ export default function LawyerProfilePage() {
         study_end_year: formData.study_end_year ? Number(formData.study_end_year) : null,
         certifications: safeTrim(formData.certifications) || null,
         bar_association_number: safeTrim(formData.bar_association_number) || null,
-        rut: safeTrim(formData.rut) || null,
-        pjud_verified: formData.pjud_verified || false,
         avatar_url: formData.avatar_url || null,
         meet_link: safeTrim(formData.meet_link) || null
       };
@@ -630,12 +626,12 @@ export default function LawyerProfilePage() {
         setFormData(prev => ({
           ...prev,
           ...updateData,  // Use the data we just saved
-          rut: updateData.rut || prev.rut,  // Ensure RUT is updated
-          pjud_verified: updateData.pjud_verified || false
+          rut: prev.rut,
+          pjud_verified: prev.pjud_verified
         }));
-        
+
         // Reset verification status
-        setVerificationStatus(updateData.pjud_verified ? 'success' : 'idle');
+        setVerificationStatus(formData.pjud_verified ? 'success' : 'idle');
         
         // Reset hasChanges after successful save
         setHasChanges(false);
