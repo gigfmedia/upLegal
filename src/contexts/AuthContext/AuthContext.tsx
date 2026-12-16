@@ -28,7 +28,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         .single();
 
       // 2️⃣ Datos privados mediante RPC segura (solo campos necesarios para el perfil propio)
-      const { data: privateProfile, error: privErr } = await supabase.rpc('public.get_my_private_profile');
+      const { data: privateProfile, error: privErr } = await supabase.rpc('get_my_private_profile');
 
       // Fusionar ambos resultados; si privateProfile falla, usamos solo los datos públicos
       const safeProfile: Profile = {
@@ -279,7 +279,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       const jsonFields = Object.fromEntries(
         Object.entries(profile).filter(([k]) => allowedKeys.includes(k))
       );
-      const { error } = await supabase.rpc('public.update_my_profile', {
+      const { error } = await supabase.rpc('update_my_profile', {
         p_fields: jsonFields
       });
       

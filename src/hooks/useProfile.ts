@@ -136,7 +136,7 @@ export function useProfile(userId?: string) {
         .single<DatabaseProfile>();
 
       // 2️⃣ Datos privados mediante RPC segura (solo campos necesarios para el perfil propio)
-      const { data: privateProfile, error: privErr } = await supabase.rpc('public.get_my_private_profile');
+      const { data: privateProfile, error: privErr } = await supabase.rpc('get_my_private_profile');
 
       // Fusionar ambos resultados; si privateProfile falla, usamos solo los datos públicos
       const profileData: Profile = {
@@ -196,7 +196,7 @@ export function useProfile(userId?: string) {
       const jsonFields = Object.fromEntries(
         Object.entries(profile).filter(([k]) => allowedKeys.includes(k))
       );
-      const { error } = await supabase.rpc('public.update_my_profile', {
+      const { error } = await supabase.rpc('update_my_profile', {
         p_fields: jsonFields
       });
       
@@ -315,6 +315,34 @@ export function useProfile(userId?: string) {
   }, [fetchProfile, userId]);
 
   const refreshServices = useCallback(() => {
+  const createService = useCallback(async (service: Omit<LawyerService, 'id'>) => {
+    try {
+      setLoading(true);
+      const { data, error } = await supabase
+        .from('lawyer_services')
+        .insert([service])
+        .select()
+        .single<LawyerService>();
+
+      if (error) {
+        console.error('Error creating service:', error);
+        throw error;
+      }
+
+      setServices(prev => [...prev, data]);
+      return data;
+    } catch (error) {
+      console.error('Error in createService:', error);
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: "Could not create service. Please try again.",
+      });
+      throw error;
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
     if (userId) {
       return fetchServices(userId);
     }
