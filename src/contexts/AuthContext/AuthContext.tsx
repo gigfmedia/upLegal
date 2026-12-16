@@ -28,7 +28,7 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         .single();
 
       // 2️⃣ Datos privados mediante RPC segura (solo campos necesarios para el perfil propio)
-      const { data: privateProfile, error: privErr } = await supabase.rpc('get_my_private_profile');
+      const { data: privateProfile, error: privErr } = await supabase.rpc('get_my_private_profile');\n      // Validar éxito del RPC privado\n      if (privErr || !privateProfile?.success) {\n        console.error('[Auth] Error en get_my_private_profile:', privErr, privateProfile);\n        throw new Error('Error al obtener perfil privado');\n      }
 
       // Fusionar ambos resultados; si privateProfile falla, usamos solo los datos públicos
       const safeProfile: Profile = {
@@ -279,13 +279,14 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
       const jsonFields = Object.fromEntries(
         Object.entries(profile).filter(([k]) => allowedKeys.includes(k))
       );
-      const { error } = await supabase.rpc('update_my_profile', {
+      const { error, data } = await supabase.rpc('update_my_profile', {
         p_fields: jsonFields
       });
       
-      if (error) {
-        console.error('[Auth] Error updating profile:', error);
-        throw new Error('Error al actualizar el perfil: ' + error.message);
+      // Validar éxito del RPC de actualización
+      if (error || !data?.success) {
+        console.error('[Auth] Error en update_my_profile:', error, data);
+        throw new Error('Error al actualizar el perfil: ' + (data?.error?.message || error?.message || 'Error desconocido'));
       }
       
       // Refresh user data

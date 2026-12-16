@@ -303,6 +303,13 @@ BEGIN
       'website',    (SELECT website FROM public.profiles WHERE id = v_user),
 
       'specialties',(SELECT specialties FROM public.profiles WHERE id = v_user)
+      "education",  (SELECT education FROM public.profiles WHERE id = v_user),
+      "university", (SELECT university FROM public.profiles WHERE id = v_user),
+      "study_start_year", (SELECT study_start_year FROM public.profiles WHERE id = v_user),
+      "study_end_year",   (SELECT study_end_year FROM public.profiles WHERE id = v_user),
+      "identity_verified", (SELECT identity_verified FROM public.profiles WHERE id = v_user),
+      "identity_verification_status", (SELECT identity_verification_status FROM public.profiles WHERE id = v_user),
+      "pjud_registry_match", (SELECT pjud_registry_match FROM public.profiles WHERE id = v_user)
 
     )
 

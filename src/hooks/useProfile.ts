@@ -217,12 +217,12 @@ export function useProfile(userId?: string) {
         throw new Error('No se encontró el usuario autenticado');
       }
       
-      return await loadUserProfile(authUser);
+      return await fetchProfile(authUser.id);
     } catch (error) {
       console.error('[Auth] Error in updateProfile:', error);
       throw error instanceof Error ? error : new Error('Error desconocido al actualizar el perfil');
     }
-  }, [user, loadUserProfile]);
+  }, [user]);
 
   const refreshUser = useCallback(async (): Promise<Profile> => {
     if (!user) {
@@ -248,7 +248,7 @@ export function useProfile(userId?: string) {
       console.error('Error refreshing user:', error);
       throw error instanceof Error ? error : new Error('Error desconocido al actualizar el usuario');
     }
-  }, [user, loadUserProfile]);
+  }, [user]);
 
   const updateService = useCallback(async (serviceId: string, updates: Partial<LawyerService>) => {
     try {
