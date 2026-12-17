@@ -128,43 +128,106 @@ export function useProfile(userId?: string) {
   const fetchProfile = useCallback(async (id: string) => {
     try {
       setLoading(true);
-      // 1️⃣ Datos públicos mediante vista (solo campos visibles)
-      const { data: publicProfile, error: pubErr } = await supabase
-        .from('public_profiles')
-        .select('*')
-        .eq('user_id', id)
-        .single<DatabaseProfile>();
+      // Owner-scoped: try private profile RPC first (uses auth.uid(), limited to owner)
+      let privateProfile: any = null;
+      let privateErr: any = null;
+      try {
+        const { data, error } = await supabase.rpc('get_my_private_profile');
+        privateProfile = data;
+        privateErr = error;
+      } catch (e) {
+        privateErr = e;
+      }
 
-      // 2️⃣ Datos privados mediante RPC segura (solo campos necesarios para el perfil propio)
-      const { data: privateProfile, error: privErr } = await supabase.rpc('get_my_private_profile');
+      // Determine profile status
+      const rpcSucceeded = privateErr == null;
+      const hasPrivateData = privateProfile != null;
 
-      // Fusionar ambos resultados; si privateProfile falla, usamos solo los datos públicos
+      // Try to get public profile data only if RPC didn't succeed or we need fallback
+      let publicProfile: any = null;
+      let pubErr: any = null;
+      if (!rpcSucceeded) {
+        // RPC failed; try public view as fallback for unlisted owners
+        try {
+          const { data, error } = await supabase
+            .from('public_profiles')
+            .select('*')
+            .eq('user_id', id)
+            .single<DatabaseProfile>();
+          publicProfile = data;
+          pubErr = error;
+        } catch (e) {
+          pubErr = e;
+        }
+      }
+
+      // Assemble profile based on what's available
+      let firstName: string | null = null;
+      let lastName: string | null = null;
+      let dispName: string | null = null;
+      let avatarUrl: string | null = null;
+      let educationVal: string | Record<string, unknown> | null = null;
+      let universityVal: string | null = null;
+      let verificationStatus: string | null = null;
+      let identificationVerified = false;
+      let pjudMatch = false;
+      let availableForHire = false;
+
+      if (rpcSucceeded) {
+        // Owner has profile via RPC - use private data
+        firstName = privateProfile?.data?.first_name ?? null;
+        lastName = privateProfile?.data?.last_name ?? null;
+        dispName = privateProfile?.data?.display_name ?? null;
+        avatarUrl = privateProfile?.data?.avatar_url ?? null;
+        educationVal = privateProfile?.data?.education ?? null;
+        universityVal = privateProfile?.data?.university ?? null;
+        verificationStatus = privateProfile?.data?.identity_verification_status ?? null;
+        identificationVerified = Boolean(privateProfile?.data?.identity_verified ?? false);
+        pjudMatch = Boolean(privateProfile?.data?.pjud_registry_match ?? false);
+        availableForHire = Boolean(privateProfile?.data?.available_for_hire ?? false);
+      } else if (publicProfile) {
+        // Owner is unlisted (no RPC row, but public row exists)
+        // Distinguish from error case
+        firstName = publicProfile?.first_name ?? null;
+        lastName = publicProfile?.last_name ?? null;
+        dispName = publicProfile?.display_name ?? null;
+        avatarUrl = publicProfile?.avatar_url ?? null;
+        educationVal = publicProfile?.education ?? null;
+        universityVal = publicProfile?.university ?? null;
+        // Public view doesn't have verification fields - mark as unknown
+        verificationStatus = null;
+        identificationVerified = false;
+        pjudMatch = false;
+        availableForHire = Boolean(publicProfile?.available_for_hire ?? false);
+      }
+      // else: neither RPC nor public data available - profileData will have nulls
+
       const profileData: Profile = {
         id: id,
         user_id: id,
-        first_name: publicProfile?.first_name ?? null,
-        last_name: publicProfile?.last_name ?? null,
-        display_name: publicProfile?.display_name ?? null,
-        avatar_url: publicProfile?.avatar_url ?? null,
-        bio: privateProfile?.data?.bio ?? publicProfile?.bio ?? null,
-        location: privateProfile?.data?.location ?? publicProfile?.location ?? null,
-        phone: privateProfile?.data?.phone ?? publicProfile?.phone ?? null,
-        website: privateProfile?.data?.website ?? publicProfile?.website ?? null,
-        specialties: privateProfile?.data?.specialties ?? publicProfile?.specialties ?? null,
-        hourly_rate_clp: publicProfile?.hourly_rate_clp ?? null,
+        first_name: firstName,
+        last_name: lastName,
+        display_name: dispName,
+        avatar_url: avatarUrl,
+        bio: privateProfile?.data?.bio,
+        location: privateProfile?.data?.location,
+        phone: privateProfile?.data?.phone,
+        website: privateProfile?.data?.website,
+        specialties: privateProfile?.data?.specialties,
+        hourly_rate_clp: publicProfile?.hourly_rate_clp ?? privateProfile?.data?.hourly_rate_clp ?? null,
         response_time: publicProfile?.response_time ?? null,
         satisfaction_rate: publicProfile?.satisfaction_rate ?? null,
-        languages: publicProfile?.languages ?? null,
-        availability: publicProfile?.availability ?? null,
-        verified: Boolean(publicProfile?.verified ?? false),
-        pjud_registry_match: Boolean(publicProfile?.pjud_registry_match ?? false),
-        identity_verified: Boolean(privateProfile?.data?.identity_verified ?? publicProfile?.identity_verified ?? false),
-        identity_verification_status: privateProfile?.data?.identity_verification_status ?? publicProfile?.identity_verification_status ?? null,
-        available_for_hire: Boolean(publicProfile?.available_for_hire ?? false),
+        languages: publicProfile?.languages ?? privateProfile?.data?.languages ?? null,
+        availability: publicProfile?.availability ?? privateProfile?.data?.availability ?? null,
+        verified: identificationVerified,
+        pjud_registry_match: pjudMatch,
+        identity_verified: identificationVerified,
+        identity_verification_status: verificationStatus,
+        available_for_hire: availableForHire,
         bar_number: publicProfile?.bar_number ?? null,
-        // meet_link y verification_documents NO se exponen en la carga pública por privacidad
-        created_at: publicProfile?.created_at || new Date().toISOString(),
-        updated_at: publicProfile?.updated_at || null
+        // meet_link and verification_documents are owner-scoped; exposed only in editor contexts
+        created_at: publicProfile?.created_at || privateProfile?.data?.created_at || new Date().toISOString(),
+        updated_at: publicProfile?.updated_at ?? privateProfile?.data?.updated_at ?? null
       };
 
       setProfile(profileData);

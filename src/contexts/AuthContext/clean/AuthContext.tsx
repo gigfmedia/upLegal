@@ -253,17 +253,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
 
       try {
-        const { error: profileError } = await supabase
       // Create profile via secure RPC (only allowed fields)
+      // RPC signature: update_my_profile(p_fields jsonb) - derives user from auth.uid()
       try {
         const { error: rpcError } = await supabase.rpc('update_my_profile', {
-          p_user_id: data.user.id,
-          p_display_name: displayName,
-          p_bio: null,
-          p_phone: null,
-          p_location: null,
-          p_website: null,
-          p_specialties: userData.role,
+          p_fields: JSON.stringify({
+            display_name: displayName,
+            bio: null,
+            phone: null,
+            location: null,
+            website: null,
+            specialties: userData.role,
+          }),
         });
 
         if (rpcError) {
@@ -392,26 +393,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (error) throw error;
 
       // Update user's email_confirmed_at in the profiles table
+      // Update profile via secure RPC (best-effort after OTP confirmation)
+      // The Auth session is confirmed by the OTP verification itself,
+      // not dependent on the profile RPC outcome.
       if (data.user?.id) {
-        const { error: rpcError } = await supabase.rpc('update_my_profile', {
-          p_user_id: data.user.id,
-          p_display_name: null,
-          p_bio: null,
-          p_phone: null,
-          p_location: null,
-          p_website: null,
-          p_specialties: null,
-        });
-        if (rpcError) {
-          console.error('RPC error updating email confirmation:', rpcError);
-          // Propagate error - no fallback direct write
-          throw new Error('Error al actualizar confirmación de email');
-        } else {
-          console.log('Email confirmation updated via secure RPC');
+        try {
+          const { error: rpcError } = await supabase.rpc('update_my_profile', {
+            p_fields: JSON.stringify({
+              display_name: null,
+              bio: null,
+              phone: null,
+              location: null,
+            }),
+          });
+          if (rpcError) {
+            console.error('RPC error updating email confirmation (best-effort):', rpcError);
+            // Do not throw - the OTP session is already confirmed by Supabase Auth
+            // Profile update failure is best-effort; reconcile later if needed
+          } else {
+            console.log('Email confirmation updated via secure RPC (best-effort)');
+          }
+        } catch (rpcError) {
+          console.error('RPC exception during email confirmation (best-effort):', rpcError);
+          // Best-effort - do not block the confirmed session
         }
       }
 
       // Refresh the auth state to get the latest session
+      // The session is confirmed by the OTP verification, not the profile RPC
       await checkSession();
 
       // FASE 1C: email verificado vía OTP (sesión válida recién confirmada).
@@ -574,17 +583,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (updates.location !== undefined) supportedUpdates.location = updates.location;
       if (updates.website !== undefined) supportedUpdates.website = updates.website;
       if (updates.specialties !== undefined) supportedUpdates.specialties = updates.specialties;
+      let updatedProfile: any;
 
       try {
+        // RPC signature: update_my_profile(p_fields jsonb) - derives user from auth.uid()
+        const supportedUpdatesJson: Record<string, any> = {};
+        if (updates.display_name !== undefined) supportedUpdatesJson.display_name = updates.display_name;
+        if (updates.bio !== undefined) supportedUpdatesJson.bio = updates.bio;
+        if (updates.phone !== undefined) supportedUpdatesJson.phone = updates.phone;
+        if (updates.location !== undefined) supportedUpdatesJson.location = updates.location;
+        if (updates.website !== undefined) supportedUpdatesJson.website = updates.website;
+        if (updates.specialties !== undefined) supportedUpdatesJson.specialties = updates.specialties;
+        if (updates.education !== undefined) supportedUpdatesJson.education = updates.education;
+        if (updates.university !== undefined) supportedUpdatesJson.university = updates.university;
+        if (updates.hourly_rate_clp !== undefined) supportedUpdatesJson.hourly_rate_clp = updates.hourly_rate_clp;
+        if (updates.languages !== undefined) supportedUpdatesJson.languages = updates.languages;
+        if (updates.profile_setup_completed !== undefined) supportedUpdatesJson.profile_setup_completed = updates.profile_setup_completed;
+
         const { error: rpcError } = await supabase.rpc('update_my_profile', {
-          p_user_id: userId,
-          ...supportedUpdates,
+          p_fields: JSON.stringify(supportedUpdatesJson),
         });
 
         if (rpcError) {
           console.error('RPC error updating profile:', rpcError);
           // No fallback direct write - propagate error
-          throw updateError;
+          throw rpcError;
         } else {
           console.log('Profile updated via secure RPC');
         }
