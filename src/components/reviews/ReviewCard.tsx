@@ -81,7 +81,7 @@ export function ReviewCard({ review, onHelpful, onReply }: ReviewCardProps) {
                   {review.user?.display_name || 'Usuario'}
                 </h4>
                 <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
-                  Verificado
+                  Reseña verificada
                 </span>
               </div>
               {review.service_type && (

@@ -54,6 +54,42 @@ vi.mock('@/lib/supabaseClient', () => {
         }),
       }),
     }),
+    rpc: vi.fn().mockImplementation(({ name, ...args }) => {
+      if (name === 'get_my_private_profile') {
+        // Simulate the {success, data} envelope from the RPC
+        const p_args = args as { p_fields?: unknown };
+        // Always return a valid envelope; the test controls what data is via profile var
+        const success = sim.profile != null;
+        const data = sim.profile
+          ? {
+              id: sim.profile.id,
+              user_id: sim.profile.id,
+              first_name: sim.profile.first_name || null,
+              last_name: sim.profile.last_name || null,
+              display_name: sim.profile.display_name || null,
+              role: sim.profile.role || 'client',
+              bio: sim.profile.bio || null,
+              phone: sim.profile.phone || null,
+              location: sim.profile.location || null,
+              website: sim.profile.website || null,
+              specialties: Array.isArray(sim.profile.specialties) ? sim.profile.specialties : null,
+              education: sim.profile.education || null,
+              university: sim.profile.university || null,
+              study_start_year: sim.profile.study_start_year,
+              study_end_year: sim.profile.study_end_year,
+              identity_verified: true,
+              identity_verification_status: null,
+              pjud_registry_match: false,
+            }
+          : null;
+        return Promise.resolve({
+          data: { success, data },
+          error: null,
+        } as never);
+      }
+      // Fallback for any other RPC calls
+      return Promise.resolve({ data: null, error: null } as never);
+    }),
   };
   return { supabase, getSupabaseClient: () => supabase };
 });

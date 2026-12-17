@@ -72,11 +72,11 @@ export default function ReviewStep({ formData }: ReviewStepProps) {
           <p className="text-muted-foreground">{formData.rut || 'No proporcionado'}</p>
           {formData.pjud_verified ? (
             <span className="inline-flex items-center text-sm text-green-600">
-              <CheckCircle className="h-4 w-4 mr-1" /> Verificado
+              <CheckCircle className="h-4 w-4 mr-1" /> Registro PJUD encontrado
             </span>
           ) : (
             <span className="inline-flex items-center text-sm text-yellow-600">
-              <XCircle className="h-4 w-4 mr-1" /> No verificado
+              <XCircle className="h-4 w-4 mr-1" /> Sin registro PJUD
             </span>
           )}
         </div>

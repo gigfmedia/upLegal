@@ -13,15 +13,16 @@ export const getVerifiedLawyersCount = async (): Promise<number> => {
   try {
     // Primero, obtener todos los abogados
     const { data: lawyers, error, count } = await supabase
-      .from('profiles')
-      .select('*', { count: 'exact' })
+      .from('public_profiles')
+      .select('first_name, pjud_verified, pjud_registry_match, identity_verified, verified')
       .eq('role', 'lawyer');
 
     if (error) throw error;
     
-    // Filtrar abogados verificados (consideramos verificado si tiene pjud_verified O verified en true)
-    const verifiedLawyers = lawyers?.filter(lawyer => 
-      (lawyer.pjud_verified === true || lawyer.verified === true) &&
+    // Solo cuentan como verificados el match PJUD y la identidad acreditada.
+    const verifiedLawyers = lawyers?.filter(lawyer =>
+      lawyer.pjud_registry_match === true &&
+      lawyer.identity_verified === true &&
       !lawyer.first_name?.toLowerCase().includes('admin')
     ) || [];
     
@@ -40,48 +41,18 @@ export const getVerifiedLawyersCount = async (): Promise<number> => {
  * Suscripción a cambios en los abogados verificados
  */
 export const subscribeToVerifiedLawyers = (callback: (count: number) => void) => {
-  // Función para actualizar el conteo y notificar
   const updateCount = async () => {
     const count = await getVerifiedLawyersCount();
     callback(count);
   };
 
-  // Crear canal para actualizaciones en tiempo real
-  const channel = supabase
-    .channel('verified-lawyers-changes')
-    .on(
-      'postgres_changes',
-      {
-        event: 'INSERT', // Solo escuchar inserciones
-        schema: 'public',
-        table: 'profiles',
-        filter: 'role=eq.lawyer'
-      } as const,
-      updateCount
-    )
-    .on(
-      'postgres_changes',
-      {
-        event: 'DELETE', // Escuchar eliminaciones
-        schema: 'public',
-        table: 'profiles',
-        filter: 'role=eq.lawyer'
-      } as const,
-      updateCount
-    )
-    .subscribe(
-      (status, err) => {
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          console.error('Error en la suscripción a cambios de perfiles:', status, err);
-        }
-      }
-    );
-
-  // Cargar el conteo inicial
   updateCount();
 
-  // Función de limpieza
+  // public_profiles es una vista; Realtime no entrega cambios de vistas.
+  // Se usa polling para no volver a exponer public.profiles ni sus policies.
+  const intervalId = setInterval(updateCount, 60000);
+
   return () => {
-    supabase.removeChannel(channel);
+    clearInterval(intervalId);
   };
 };

@@ -3050,6 +3050,13 @@ export type Database = {
           mercado_pago_user_id: string | null
           phone: string | null
           pjud_verified: boolean | null
+          pjud_registry_match: boolean
+          identity_verified: boolean
+          identity_verified_at: string | null
+          identity_verification_method: string | null
+          identity_verification_status: string
+          public_listing_enabled: boolean
+          rut_normalized: string | null
           privacy_acknowledged_at: string | null
           privacy_version: string | null
           profile_setup_completed: boolean | null
@@ -3110,6 +3117,13 @@ export type Database = {
           mercado_pago_user_id?: string | null
           phone?: string | null
           pjud_verified?: boolean | null
+          pjud_registry_match?: boolean
+          identity_verified?: boolean
+          identity_verified_at?: string | null
+          identity_verification_method?: string | null
+          identity_verification_status?: string
+          public_listing_enabled?: boolean
+          rut_normalized?: string | null
           privacy_acknowledged_at?: string | null
           privacy_version?: string | null
           profile_setup_completed?: boolean | null
@@ -3170,6 +3184,13 @@ export type Database = {
           mercado_pago_user_id?: string | null
           phone?: string | null
           pjud_verified?: boolean | null
+          pjud_registry_match?: boolean
+          identity_verified?: boolean
+          identity_verified_at?: string | null
+          identity_verification_method?: string | null
+          identity_verification_status?: string
+          public_listing_enabled?: boolean
+          rut_normalized?: string | null
           privacy_acknowledged_at?: string | null
           privacy_version?: string | null
           profile_setup_completed?: boolean | null
@@ -3673,9 +3694,56 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      public_profiles: {
+        Row: {
+          availability: string | null
+          available_for_hire: boolean | null
+          avatar_url: string | null
+          bar_association_number: string | null
+          bar_number: string | null
+          bio: string | null
+          case_count: number | null
+          certifications: Json | null
+          contact_fee_clp: number | null
+          created_at: string
+          display_name: string | null
+          education: Json | null
+          experience_years: number | null
+          first_name: string | null
+          hourly_rate_clp: number | null
+          id: string
+          identity_verified: boolean | null
+          identity_verification_status: string | null
+          is_founder: boolean | null
+          languages: string[] | null
+          last_name: string | null
+          location: string | null
+          pjud_registry_match: boolean | null
+          pjud_verified: boolean | null
+          profile_setup_completed: boolean | null
+          rating: number | null
+          response_time: string | null
+          review_count: number | null
+          role: string | null
+          satisfaction_rate: number | null
+          specialties: string[] | null
+          study_end_year: number | null
+          study_start_year: number | null
+          university: string | null
+          updated_at: string
+          user_id: string
+          verified: boolean | null
+          website: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
+      apply_review_rating: { Args: { p_token: string }; Returns: Json }
+      submit_review_with_token: {
+        Args: { p_token: string; p_rating: number; p_comment?: string | null }
+        Returns: Json
+      }
       get_case_delete_eligibility: { Args: { p_case_id: string }; Returns: Json }
       ai_is_lawyer_on_trial: { Args: { p_lawyer_id: string }; Returns: boolean }
       calculate_lawyer_rating: { Args: { lawyer_id: string }; Returns: number }

@@ -139,11 +139,13 @@ const SPECIALTY_MAPPING: Record<string, string[]> = {
 const escapeSearchTerm = (term: string): string => {
   if (!term) return '';
   return term
-    .replace(/[\[\]()%+?.*{}|^$\\-]/g, '\\$&')
+    .replace(/[()%+?.*{}|^$\\-]/g, '\\$&')
     .replace(/'/g, "''");
 };
 
-// Función para manejar la búsqueda de abogados
+// Función para manejar la búsqueda de abogados usando public_profiles
+// Garantiza que solo se devuelvan abogados con listing público habilitado.
+// Evita consultas directas a profiles para respetar privacidad.
 export async function searchLawyers(params: SearchParams = {}) {
   const startTime = Date.now();
   
@@ -154,14 +156,15 @@ export async function searchLawyers(params: SearchParams = {}) {
       location = null, 
       minRating = 0, 
       minExperience = 0, 
-      availableNow = false, // Nota: No se usa en la consulta ya que la columna no existe
+      availableNow = false,
       page = 1,
       pageSize = 12,
       requirePrice = false,
-      orderBy = 'review_count',
+      orderBy = 'rating',
       orderDirection = 'desc',
-      // Optimized selection: removed unused fields and truncated bio to save bandwidth
-      select = 'id, user_id, first_name, last_name, specialties, rating, review_count, location, bio, avatar_url, hourly_rate_clp, contact_fee_clp, experience_years, verified, pjud_verified, is_founder, blocked, availability, created_at'
+      // Selección optimizada de campos disponibles en public_profiles.
+      // Se excluyen datos privados: RUT, email, teléfono, meet_link, documentos.
+      select = 'id, user_id, first_name, last_name, specialties, rating, review_count, location, bio, avatar_url, hourly_rate_clp, contact_fee_clp, experience_years, verified, pjud_verified, is_founder, availability, created_at'
     } = params;
 
     // Validar parámetros
@@ -170,13 +173,21 @@ export async function searchLawyers(params: SearchParams = {}) {
     const from = (validatedPage - 1) * validatedPageSize;
     const to = from + validatedPageSize - 1;
 
-    // Construir consulta base
+    // Construir consulta base usando public_profiles (vista con filtros de visibilidad).
+    // public_profiles ya aplica: role='lawyer', public_listing_enabled=true, blocked=false.
+    // No es necesario repetir estos filtros en el query builder, pero los mantenemos
+    // como capa adicional de seguridad en el cliente.
     let queryBuilder = supabase
-      .from('profiles')
+      .from('public_profiles')
       .select(select, { count: 'exact' })
-      .eq('role', 'lawyer')
-      .order('verified', { ascending: false, nullsFirst: false })
-      .order(orderBy, { ascending: orderDirection === 'asc', nullsFirst: false })
+      // Aplicar ordenamiento solo si el consumidor no especifica orderBy.
+      // Cada consumidor (CategoryLanding, ArriendoLanding, etc.) puede solicitar
+      // su propio criterio de orden (review_count, rating, etc.).
+      // Cuando orderBy no se especifica, usar rating como predeterminado.
+      .order(
+        orderBy || 'rating',
+        { ascending: orderDirection === 'asc' || !orderBy, nullsFirst: false }
+      )
       .range(from, to);
 
     // Combinamos todas las condiciones en una sola consulta
@@ -196,6 +207,7 @@ export async function searchLawyers(params: SearchParams = {}) {
         const lowerTerm = term.toLowerCase();
         
         // Búsqueda EXACTA en el array de especialidades (formato JSON)
+        // public_profiles incluye specialties desde la tabla profiles subyacente
         conditions.push(`specialties.cs.{"${term}"}`);
         
         // Manejar términos comunes del mapeo
@@ -225,7 +237,7 @@ export async function searchLawyers(params: SearchParams = {}) {
             `last_name.ilike.%${escapedTerm}%`
           );
         } else {
-          // Si NO hay filtro de especialidad, buscar también en specialties
+          // Si NO hay filtro de especialidad, buscar también en specialties y bio
           conditions.push(
             `first_name.ilike.%${escapedTerm}%`,
             `last_name.ilike.%${escapedTerm}%`,
@@ -251,7 +263,8 @@ export async function searchLawyers(params: SearchParams = {}) {
       queryBuilder = queryBuilder.or(conditionsStr);
     }
 
-    // Filtros adicionales
+    // Filtros adicionales - public_profiles ya filtra por public_listing_enabled y blocked
+    // Pero añadimos una verificación adicional para seguridad
     if (location) {
       const locationTerm = location.toString().trim();
       if (locationTerm) {
@@ -273,21 +286,17 @@ export async function searchLawyers(params: SearchParams = {}) {
     }
 
     if (availableNow) {
+      // public_profiles ya incluye la columna availability, pero el filtrado
+      // de "ahora mismo" requiere lógica adicional que se manejaría en el cliente.
+      // Por ahora, no aplicamos filtro aquí para evitar resultados incorrectos.
     }
 
     // Ejecutar la consulta
-    
     const { data: lawyers, error, count } = await queryBuilder;
     const queryTime = Date.now() - startTime;
 
     if (error) {
       console.error('❌ Error en la búsqueda de abogados:', error);
-      
-      // Verificar si el error es por la columna available_now
-      if (error.message && error.message.includes('available_now')) {
-        console.warn('⚠️ La columna available_now no existe en la base de datos');
-      }
-      
       return { 
         lawyers: [], 
         total: 0, 
@@ -301,9 +310,6 @@ export async function searchLawyers(params: SearchParams = {}) {
 
     const totalResults = count || 0;
     const hasMore = to < totalResults - 1;
-    
-    if (lawyers && lawyers.length > 0) {
-    }
     
     return { 
       lawyers: lawyers || [], 

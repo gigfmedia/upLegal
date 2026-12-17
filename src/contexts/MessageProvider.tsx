@@ -250,17 +250,23 @@ export function MessageProvider({ children }: { children: ReactNode }) {
   const getLawyerContactFee = useCallback(async (lawyerId: string): Promise<number> => {
     try {
       const { data, error } = await supabase
-        .from('profiles')
+        .from('public_profiles')
         .select('contact_fee_clp')
         .eq('id', lawyerId)
         .single();
       
-      if (error) throw error;
+      if (error) {
+        // No interpretar error de lectura como tarifa cero.
+        // Retornar error para que el consumidor maneje el escenario apropiado.
+        throw error;
+      }
       
       return data?.contact_fee_clp || 0;
     } catch (error) {
       console.error('Error getting lawyer contact fee:', error);
-      return 0;
+      // No retornar 0 como tarifa gratuita ante error de lectura.
+      // Lancar error para que el consumidor decida el comportamiento.
+      throw error;
     }
   }, []);
 

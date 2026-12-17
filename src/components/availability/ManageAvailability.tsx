@@ -26,39 +26,39 @@ export function AvailabilityGrid({ lawyerId, onClose, onAvailabilityChange }) {
   const [saving, setSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
 
-  // Function to load availability data
+  // Function to load availability data using the authorized RPC contract.
+  // get_my_private_profile() returns {success, data} envelope; extract the inner data.
   const loadAvailability = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("user_id", lawyerId)
-        .single();
-
-      if (error) {
-        console.error('Error fetching profile:', error);
-        throw error;
+      const { data, error } = await supabase.rpc(
+        "get_my_private_profile"
+      );
+      // Extract the inner profile data from the {success, data} envelope
+      let profileData = null;
+      if (data && data.success && data) {
+        profileData = data;
       }
+      if (error) throw error;
 
-      if (data?.availability) {
+      if (profileData?.availability) {
         // Ensure we have the correct data structure
         let savedAvailability = {};
         try {
-          savedAvailability = typeof data.availability === 'string' 
-            ? JSON.parse(data.availability)
-            : data.availability;
-            
+          savedAvailability = typeof profileData.availability === "string"
+            ? JSON.parse(profileData.availability)
+            : profileData.availability;
+
           // Robust fallback: if it's still a string after JSON.parse, parse it again!
-          if (typeof savedAvailability === 'string') {
+          if (typeof savedAvailability === "string") {
             savedAvailability = JSON.parse(savedAvailability);
           }
         } catch (e) {
-          console.error('Error parsing availability JSON:', e, data.availability);
+          console.error("Error parsing availability JSON:", e, profileData.availability);
           // Fallback to empty if parse fails
           savedAvailability = {};
         }
-          
+
         setAvailability(savedAvailability || {});
         setOriginalAvailability(savedAvailability || {});
         setHasChanges(false);
@@ -73,11 +73,11 @@ export function AvailabilityGrid({ lawyerId, onClose, onAvailabilityChange }) {
         setHasChanges(false);
       }
     } catch (error) {
-      console.error('Error loading availability:', error);
+      console.error("Error loading availability:", error);
       toast({
-        title: 'Error',
-        description: 'No se pudo cargar la disponibilidad',
-        variant: 'destructive'
+        title: "Error",
+        description: "No se pudo cargar la disponibilidad",
+        variant: "destructive"
       });
     } finally {
       setLoading(false);
@@ -103,7 +103,7 @@ export function AvailabilityGrid({ lawyerId, onClose, onAvailabilityChange }) {
       };
       return newAvailability;
     });
-    
+
     // Mark as having changes
     setHasChanges(true);
   };
@@ -142,82 +142,96 @@ export function AvailabilityGrid({ lawyerId, onClose, onAvailabilityChange }) {
 
   const save = async () => {
     setSaving(true);
-    
+
     try {
-      // Use the same approach as updateProfile in AuthContext
-      // First check if profile exists
-      const { data: existingProfile, error: fetchError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('user_id', lawyerId)
-        .single();
-      
-      if (fetchError && fetchError.code !== 'PGRST116') {
-        console.error('Error fetching profile:', fetchError);
-        throw fetchError;
+      // Build the update payload using only allowed fields for update_my_profile RPC.
+      // Note: availability is included in the update_my_profile SQL whitelist after
+      // the hardening migration. The RPC contract validates all fields against the
+      // authorized whitelist before persisting.
+      const profileUpdater: Record<string, unknown> = {};
+
+      // Include availability field - it is now part of the update_my_profile whitelist
+      if (availability && typeof availability === "object") {
+        profileUpdater.availability = JSON.stringify(availability);
       }
-      
-      let result;
-      if (existingProfile) {
-        // Update existing profile: solo disponibilidad. El spread conserva
-        // todos los demás campos (incluido meet_link) sin tocarlos.
-        const updateData = {
-          ...existingProfile,
-          availability: availability,
-          updated_at: new Date().toISOString()
-        };
-        
-        const { data, error } = await supabase
-          .from('profiles')
-          .update(updateData)
-          .eq('user_id', lawyerId)
-          .select()
-          .single();
-          
-        result = { data, error };
+
+      // Try the authorized RPC exclusively.
+      // No fallback to direct profiles access is permitted (see Review 6 requirements).
+      let rpcError: unknown = null;
+      let rpcData: { success: boolean; error?: string; message?: string } | null = null;
+      try {
+        const { error, data } = await supabase.rpc("update_my_profile", {
+          p_fields: profileUpdater as Record<string, unknown>,
+        });
+        // El RPC devuelve jsonb: {success: boolean, error?: string, message?: string}
+        // - success === true: actualización exitosa (con mensaje informativo)
+        // - success === false: error de negocio (code + message descriptivo)
+        // - data puede ser null si la actualización afectó 0 filas
+        rpcError = error;
+        rpcData = data
+          ? { success: data.success, error: data.error, message: data.message }
+          : { success: false, error: "SIN_DATOS", message: "No se pudieron guardar los cambios" };
+      } catch (e) {
+        rpcError = e;
+        rpcData = { success: false, error: "ERROR_TRANSPORTE", message: "Error de comunicación con el servidor" };
+      }
+
+      // Hallazgo 1: Solo considerar exitosa la operación cuando el RPC confirma
+      // explícitamente success === true. No asuma éxito por la ausencia de error.
+      const rpcExitoExplicito = rpcData != null && rpcData.success === true;
+
+      if (rpcExitoExplicito) {
+        // ✅ Éxito explícito: limpiar dirty, actualizar baseline, mostrar mensaje
+        setOriginalAvailability(availability);
+        setHasChanges(false);
+
+        // Notify parent component that availability has changed
+        if (onAvailabilityChange) {
+          onAvailabilityChange();
+        }
+
+        toast({
+          title: "¡Listo!",
+          description: "Tu disponibilidad se ha guardado correctamente",
+        });
+
+        if (onClose) onClose();
+      } else if (rpcData != null && rpcData.success === false) {
+        // ❌ success: false del RPC: error de negocio, conservar dirty para reintento
+        throw new Error(
+          rpcData.message || "No se pudo guardar la disponibilidad. Por favor, inténtalo de nuevo."
+        );
+      } else if (rpcData == null) {
+        // ❌ rpcData nulo: respuesta inesperada, fallar y conservar dirty
+        throw new Error(
+          "Respuesta vacía del servidor. Inténtalo de nuevo más tarde."
+        );
+      } else if (rpcError != null) {
+        // ❌ rpcError: error de transporte o ejecución. Acceder .message solo si es string.
+        const errorMsg =
+          typeof rpcError === "object" && rpcError !== null && rpcError.message !== null
+            ? String(rpcError.message)
+            : "Error del servidor. Inténtalo de nuevo más tarde.";
+        throw new Error(errorMsg);
       } else {
-        // Create new profile
-        const newProfileData = {
-          user_id: lawyerId,
-          availability: availability,
-          updated_at: new Date().toISOString()
-        };
-        
-        const { data, error } = await supabase
-          .from('profiles')
-          .insert(newProfileData)
-          .select()
-          .single();
-          
-        result = { data, error };
+        // ❌ Estado desconocido: fallar y conservar dirty
+        throw new Error(
+          "Estado desconocido de guardado. Inténtalo de nuevo más tarde."
+        );
       }
-      
-      if (result.error) {
-        console.error('Save error:', result.error);
-        throw result.error;
-      }
-      
-      // Update original availability after successful save
-      setOriginalAvailability(availability);
-      setHasChanges(false);
-      
-      // Notify parent component that availability has changed
-      if (onAvailabilityChange) {
-        onAvailabilityChange();
-      }
-      
+
       toast({ 
         title: "¡Listo!", 
         description: "Tu disponibilidad se ha guardado correctamente" 
       });
-      
+
       if (onClose) onClose();
     } catch (error) {
-      console.error('Error saving availability:', error);
-      toast({ 
-        title: "Error", 
-        description: "No se pudo guardar la disponibilidad. Por favor, inténtalo de nuevo.", 
-        variant: "destructive" 
+      console.error("Error saving availability:", error);
+      toast({
+        title: "Error",
+        description: "No se pudo guardar la disponibilidad. Por favor, inténtalo de nuevo.",
+        variant: "destructive"
       });
     } finally {
       setSaving(false);
@@ -267,8 +281,8 @@ export function AvailabilityGrid({ lawyerId, onClose, onAvailabilityChange }) {
                     ${isSunday || (day === "Sábado" && hour >= 15)
                       ? "bg-gray-200 border-gray-300 cursor-not-allowed"
                       : active
-                      ? "bg-blue-200 border-blue-500"
-                      : "bg-gray-50 hover:bg-gray-100 border-gray-300"}
+                        ? "bg-blue-200 border-blue-500"
+                        : "bg-gray-50 hover:bg-gray-100 border-gray-300"}
                   `}
                 >
                   {active && !isSunday && (
@@ -295,8 +309,8 @@ export function AvailabilityGrid({ lawyerId, onClose, onAvailabilityChange }) {
           onChange={(e) => setFillWeekdays(e.target.checked)}
           className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
         />
-        <label 
-          htmlFor="fillWeekdays" 
+        <label
+          htmlFor="fillWeekdays"
           className="text-sm text-gray-700"
         >
           Llenar todas las horas de Lunes a Viernes

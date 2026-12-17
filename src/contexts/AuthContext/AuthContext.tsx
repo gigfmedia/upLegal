@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
-import { supabase } from "@/lib/supabaseClient";
+import { supabase } from '@/lib/supabaseClient';
 import type { Session, User as SupabaseUser } from '@supabase/supabase-js';
-import { toast } from "@/hooks/use-toast";
+import { toast } from '@/hooks/use-toast';
 import type { AuthContextType, User } from '../auth.types';
 import { Profile } from '@/hooks/useProfile';
 import { AuthContext } from './context';
@@ -20,125 +20,43 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     }
     
     try {
-      const { data: profile, error } = await supabase
-        .from('profiles')
+      // 1️⃣ Datos públicos mediante vista (solo campos visibles)
+      const { data: publicProfile, error: pubErr } = await supabase
+        .from('public_profiles')
         .select('*')
         .eq('user_id', authUser.id)
         .single();
 
-      if (error) {
-        throw new Error('No se pudo cargar el perfil del usuario');
-      }
-      
-      if (!profile) {
-        throw new Error('Perfil no encontrado');
-      }
+      // 2️⃣ Datos privados mediante RPC segura (solo campos necesarios para el perfil propio)
+      const { data: privateProfile, error: privErr } = await supabase.rpc('get_my_private_profile');\n      // Validar éxito del RPC privado\n      if (privErr || !privateProfile?.success) {\n        console.error('[Auth] Error en get_my_private_profile:', privErr, privateProfile);\n        throw new Error('Error al obtener perfil privado');\n      }
 
-      // Create a safe profile with all required fields
+      // Fusionar ambos resultados; si privateProfile falla, usamos solo los datos públicos
       const safeProfile: Profile = {
-        id: String(profile?.id || ''),
+        id: authUser.id,
         user_id: authUser.id,
-        first_name: profile?.first_name ?? null,
-        last_name: profile?.last_name ?? null,
-        display_name: profile?.display_name ?? null,
-        avatar_url: profile?.avatar_url ?? null,
-        bio: profile?.bio ?? null,
-        location: profile?.location ?? null,
-        phone: profile?.phone ?? null,
-        website: profile?.website ?? null,
-        specialties: profile?.specialties ?? null,
-        hourly_rate_clp: profile?.hourly_rate_clp ?? null,
-        response_time: profile?.response_time ?? null,
-        satisfaction_rate: profile?.satisfaction_rate ?? null,
-        languages: profile?.languages ?? null,
-        availability: profile?.availability ?? null,
-        verified: Boolean(profile?.verified ?? false),
-        available_for_hire: Boolean(profile?.available_for_hire ?? false),
-        bar_number: profile?.bar_number ?? null,
-        meet_link: profile?.meet_link ?? null,
-        education: profile?.education ?? null,
-        certifications: profile?.certifications ?? null,
-        experience_years: profile?.experience_years ?? null,
-        rating: Number(profile?.rating ?? 0),
-        review_count: Number(profile?.review_count ?? 0),
-        has_used_free_consultation: Boolean(profile?.has_used_free_consultation ?? false),
-        visibility_settings: (() => {
-          try {
-            if (!profile?.visibility_settings) {
-              return {
-                profile_visible: true,
-                show_online_status: true,
-                allow_direct_messages: true
-              };
-            }
-
-            // Handle case where visibility_settings might be a string (JSON)
-            const settings = typeof profile.visibility_settings === 'string' 
-              ? JSON.parse(profile.visibility_settings)
-              : profile.visibility_settings;
-
-            return {
-              profile_visible: Boolean(settings?.profile_visible ?? true),
-              show_online_status: Boolean(settings?.show_online_status ?? true),
-              allow_direct_messages: Boolean(settings?.allow_direct_messages ?? true)
-            };
-          } catch (error) {
-            console.error('Error parsing visibility settings:', error);
-            return {
-              profile_visible: true,
-              show_online_status: true,
-              allow_direct_messages: true
-            };
-          }
-        })(),
-        verification_documents: (() => {
-          try {
-            if (!profile?.verification_documents) {
-              return {
-                id_verification: { status: 'not_uploaded' as const },
-                bar_verification: {
-                  status: 'not_uploaded' as const,
-                  bar_number: '',
-                  state: ''
-                }
-              };
-            }
-
-            // Handle case where verification_documents might be a string (JSON)
-            const docs = typeof profile.verification_documents === 'string'
-              ? JSON.parse(profile.verification_documents)
-              : profile.verification_documents;
-
-            return {
-              id_verification: {
-                status: (docs.id_verification?.status || 'not_uploaded') as 
-                  'pending' | 'rejected' | 'not_uploaded' | 'approved',
-                rejection_reason: docs.id_verification?.rejection_reason,
-                verified_at: docs.id_verification?.verified_at
-              },
-              bar_verification: {
-                status: (docs.bar_verification?.status || 'not_uploaded') as 
-                  'pending' | 'rejected' | 'not_uploaded' | 'approved',
-                bar_number: String(docs.bar_verification?.bar_number || ''),
-                state: String(docs.bar_verification?.state || ''),
-                rejection_reason: docs.bar_verification?.rejection_reason,
-                verified_at: docs.bar_verification?.verified_at
-              }
-            };
-          } catch (error) {
-            console.error('Error parsing verification documents:', error);
-            return {
-              id_verification: { status: 'not_uploaded' as const },
-              bar_verification: {
-                status: 'not_uploaded' as const,
-                bar_number: '',
-                state: ''
-              }
-            };
-          }
-        })(),
-        created_at: profile?.created_at || new Date().toISOString(),
-        updated_at: profile?.updated_at || null
+        first_name: publicProfile?.first_name ?? null,
+        last_name: publicProfile?.last_name ?? null,
+        display_name: publicProfile?.display_name ?? null,
+        avatar_url: publicProfile?.avatar_url ?? null,
+        bio: privateProfile?.data?.bio ?? publicProfile?.bio ?? null,
+        location: privateProfile?.data?.location ?? publicProfile?.location ?? null,
+        phone: privateProfile?.data?.phone ?? publicProfile?.phone ?? null,
+        website: privateProfile?.data?.website ?? publicProfile?.website ?? null,
+        specialties: privateProfile?.data?.specialties ?? publicProfile?.specialties ?? null,
+        hourly_rate_clp: publicProfile?.hourly_rate_clp ?? null,
+        response_time: publicProfile?.response_time ?? null,
+        satisfaction_rate: publicProfile?.satisfaction_rate ?? null,
+        languages: publicProfile?.languages ?? null,
+        availability: publicProfile?.availability ?? null,
+        verified: Boolean(publicProfile?.verified ?? false),
+        pjud_registry_match: Boolean(publicProfile?.pjud_registry_match ?? false),
+        identity_verified: Boolean(privateProfile?.data?.identity_verified ?? publicProfile?.identity_verified ?? false),
+        identity_verification_status: privateProfile?.data?.identity_verification_status ?? publicProfile?.identity_verification_status ?? null,
+        available_for_hire: Boolean(publicProfile?.available_for_hire ?? false),
+        bar_number: publicProfile?.bar_number ?? null,
+        // meet_link y verification_documents NO se exponen en la carga pública por privacidad
+        created_at: publicProfile?.created_at || new Date().toISOString(),
+        updated_at: publicProfile?.updated_at || null
       };
 
       if (!authUser.email) {
@@ -348,25 +266,27 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     }
     
     try {
+      // Build object with only allowed fields for update_my_profile RPC
+      const allowedKeys = [
+        'display_name','bio','phone','location','website',
+        'specialties','languages','experience_years',
+        'hourly_rate_clp','contact_fee_clp',
+        'response_time','satisfaction_rate',
+        'certifications','bar_association_number',
+        'bar_number','education','university',
+        'profile_setup_completed','is_founder'
+      ];
+      const jsonFields = Object.fromEntries(
+        Object.entries(profile).filter(([k]) => allowedKeys.includes(k))
+      );
+      const { error, data } = await supabase.rpc('update_my_profile', {
+        p_fields: jsonFields
+      });
       
-      // Ensure all fields are properly included in the update
-      const updateData = {
-        ...profile,
-        university: profile.university || null,
-        study_start_year: profile.study_start_year ? parseInt(profile.study_start_year as any) : null,
-        study_end_year: profile.study_end_year ? parseInt(profile.study_end_year as any) : null,
-        education: profile.education || null,
-        updated_at: new Date().toISOString()
-      };
-      
-      const { error } = await supabase
-        .from('profiles')
-        .update(updateData)
-        .eq('user_id', user.id);
-
-      if (error) {
-        console.error('[Auth] Error updating profile:', error);
-        throw new Error('Error al actualizar el perfil: ' + error.message);
+      // Validar éxito del RPC de actualización
+      if (error || !data?.success) {
+        console.error('[Auth] Error en update_my_profile:', error, data);
+        throw new Error('Error al actualizar el perfil: ' + (data?.error?.message || error?.message || 'Error desconocido'));
       }
       
       // Refresh user data
@@ -463,4 +383,3 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     </AuthContext.Provider>
   );
 }
-
