@@ -158,45 +158,66 @@ export function AvailabilityGrid({ lawyerId, onClose, onAvailabilityChange }) {
       // Try the authorized RPC exclusively.
       // No fallback to direct profiles access is permitted (see Review 6 requirements).
       let rpcError: unknown = null;
-      let rpcData: { success: boolean; error?: string } | null = null;
+      let rpcData: { success: boolean; error?: string; message?: string } | null = null;
       try {
         const { error, data } = await supabase.rpc("update_my_profile", {
           p_fields: profileUpdater as Record<string, unknown>,
         });
+        // El RPC devuelve jsonb: {success: boolean, error?: string, message?: string}
+        // - success === true: actualización exitosa (con mensaje informativo)
+        // - success === false: error de negocio (code + message descriptivo)
+        // - data puede ser null si la actualización afectó 0 filas
         rpcError = error;
-        rpcData = data ? { success: data.success, error: data.error?.message } : null;
+        rpcData = data
+          ? { success: data.success, error: data.error, message: data.message }
+          : { success: false, error: "SIN_DATOS", message: "No se pudieron guardar los cambios" };
       } catch (e) {
         rpcError = e;
+        rpcData = { success: false, error: "ERROR_TRANSPORTE", message: "Error de comunicación con el servidor" };
       }
 
-      if (rpcError) {
-        // RPC failed - show recoverable error, do NOT fall back to direct profiles
-        console.error("RPC error saving availability:", rpcError);
+      // Hallazgo 1: Solo considerar exitosa la operación cuando el RPC confirma
+      // explícitamente success === true. No asuma éxito por la ausencia de error.
+      const rpcExitoExplicito = rpcData != null && rpcData.success === true;
+
+      if (rpcExitoExplicito) {
+        // ✅ Éxito explícito: limpiar dirty, actualizar baseline, mostrar mensaje
+        setOriginalAvailability(availability);
+        setHasChanges(false);
+
+        // Notify parent component that availability has changed
+        if (onAvailabilityChange) {
+          onAvailabilityChange();
+        }
+
+        toast({
+          title: "¡Listo!",
+          description: "Tu disponibilidad se ha guardado correctamente",
+        });
+
+        if (onClose) onClose();
+      } else if (rpcData != null && rpcData.success === false) {
+        // ❌ success: false del RPC: error de negocio, conservar dirty para reintento
         throw new Error(
-          "No se pudo guardar la disponibilidad. Inténtalo de nuevo más tarde. "
-          + (typeof rpcError === "object" && rpcError?.message
-            ? rpcError.message
-            : "Error del servidor")
+          rpcData.message || "No se pudo guardar la disponibilidad. Por favor, inténtalo de nuevo."
         );
-      }
-
-      if (rpcData && rpcData.success) {
-        // RPC succeeded - profile data persisted through authorized contract
-        // The availability field was accepted by the RPC whitelist
-      } else if (rpcData && !rpcData.success) {
-        // RPC returned success: false
+      } else if (rpcData == null) {
+        // ❌ rpcData nulo: respuesta inesperada, fallar y conservar dirty
         throw new Error(
-          rpcData?.error?.message || "Error desconocido al guardar disponibilidad"
+          "Respuesta vacía del servidor. Inténtalo de nuevo más tarde."
         );
-      }
-
-      // Update original availability after successful save
-      setOriginalAvailability(availability);
-      setHasChanges(false);
-
-      // Notify parent component that availability has changed
-      if (onAvailabilityChange) {
-        onAvailabilityChange();
+      } else if (rpcError != null) {
+        // ❌ rpcError: error de transporte o ejecución. Acceder .message solo si es string.
+        const errorMsg =
+          typeof rpcError === "object" && rpcError !== null && rpcError.message !== null
+            ? String(rpcError.message)
+            : "Error del servidor. Inténtalo de nuevo más tarde.";
+        throw new Error(errorMsg);
+      } else {
+        // ❌ Estado desconocido: fallar y conservar dirty
+        throw new Error(
+          "Estado desconocido de guardado. Inténtalo de nuevo más tarde."
+        );
       }
 
       toast({ 
