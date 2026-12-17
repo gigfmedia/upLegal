@@ -597,7 +597,6 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.apply_review_rating(text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.apply_review_rating(text) TO anon, authenticated;
 
 -- 10. Envio atomico de resena con token. Valida, consume, inserta y recalcula
 -- dentro de una sola transaccion. FOR UPDATE serializa dos submits concurrentes

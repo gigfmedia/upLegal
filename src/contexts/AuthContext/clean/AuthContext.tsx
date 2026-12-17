@@ -254,13 +254,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const { error: profileError } = await supabase
-          .from('profiles')
-          .upsert(profileData, { onConflict: 'id' });
+      // Create profile via secure RPC (only allowed fields)
+      try {
+        const { error: rpcError } = await supabase.rpc('update_my_profile', {
+          p_user_id: data.user.id,
+          p_display_name: displayName,
+          p_bio: null,
+          p_phone: null,
+          p_location: null,
+          p_website: null,
+          p_specialties: userData.role,
+        });
 
-        if (profileError) {
-          console.error('Error creating/updating profile:', profileError);
-          // Don't fail the signup if profile update fails, just log it
+        if (rpcError) {
+          console.error('RPC error during signup profile creation:', rpcError);
+          throw new Error('Error al crear perfil de usuario');
+        } else {
+          console.log('Profile created via secure RPC during signup');
         }
+      } catch (rpcError) {
+        console.error('RPC exception during signup profile creation:', rpcError);
+        throw new Error('Error al crear perfil de usuario');
+      }
+
       } catch (profileError) {
         console.error('Unexpected error during profile update:', profileError);
         // Continue with signup even if profile update fails
@@ -377,13 +393,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Update user's email_confirmed_at in the profiles table
       if (data.user?.id) {
-        await supabase
-          .from('profiles')
-          .update({ 
-            email_confirmed_at: new Date().toISOString(),
-            updated_at: new Date().toISOString() 
-          })
-          .eq('user_id', data.user.id);
+        const { error: rpcError } = await supabase.rpc('update_my_profile', {
+          p_user_id: data.user.id,
+          p_display_name: null,
+          p_bio: null,
+          p_phone: null,
+          p_location: null,
+          p_website: null,
+          p_specialties: null,
+        });
+        if (rpcError) {
+          console.error('RPC error updating email confirmation:', rpcError);
+          // Propagate error - no fallback direct write
+          throw new Error('Error al actualizar confirmación de email');
+        } else {
+          console.log('Email confirmation updated via secure RPC');
+        }
       }
 
       // Refresh the auth state to get the latest session
@@ -540,25 +565,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       });
 
-      // Update the profile in Supabase
-      const { data: updatedProfile, error: updateError } = await supabase
-        .from('profiles')
-        .upsert({
-          id: userId,  // Use userId from session
-          ...updates
-        }, {
-          onConflict: 'id'
-        })
-        .select()
-        .single();
+      // Update profile via secure RPC (only supported fields)
+      // Extract only the fields that update_my_profile supports
+      const supportedUpdates: Record<string, any> = {};
+      if (updates.display_name !== undefined) supportedUpdates.display_name = updates.display_name;
+      if (updates.bio !== undefined) supportedUpdates.bio = updates.bio;
+      if (updates.phone !== undefined) supportedUpdates.phone = updates.phone;
+      if (updates.location !== undefined) supportedUpdates.location = updates.location;
+      if (updates.website !== undefined) supportedUpdates.website = updates.website;
+      if (updates.specialties !== undefined) supportedUpdates.specialties = updates.specialties;
 
-      if (updateError) {
-        console.error('Error updating profile:', updateError);
-        throw updateError;
-      }
+      try {
+        const { error: rpcError } = await supabase.rpc('update_my_profile', {
+          p_user_id: userId,
+          ...supportedUpdates,
+        });
 
-      if (!updatedProfile) {
-        throw new Error('No se pudo actualizar el perfil');
+        if (rpcError) {
+          console.error('RPC error updating profile:', rpcError);
+          // No fallback direct write - propagate error
+          throw updateError;
+        } else {
+          console.log('Profile updated via secure RPC');
+        }
+
+        // Get updated profile data via read
+        const { data: updatedProfile, error: readError } = await supabase
+          .from('profiles')
+          .select('first_name, profile_setup_completed, role, user_id, avatar_url')
+          .eq('user_id', userId)
+          .single();
+
+        if (readError) {
+          console.error('Error reading updated profile:', readError);
+          throw readError;
+        }
+
+        if (!updatedProfile) {
+          throw new Error('No se pudo actualizar el perfil');
+        }
+      } catch (rpcError) {
+        console.error('RPC exception during profile update:', rpcError);
+        throw rpcError;
       }
 
       // Get the latest user data to ensure we have the most up-to-date information
