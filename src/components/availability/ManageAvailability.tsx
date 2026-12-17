@@ -145,90 +145,49 @@ export function AvailabilityGrid({ lawyerId, onClose, onAvailabilityChange }) {
 
     try {
       // Build the update payload using only allowed fields for update_my_profile RPC.
-      // Note: 'availability' is NOT currently in the update_my_profile SQL whitelist.
-      // See: supabase/migrations/20261216000000_verify_lawyer_privacy_baseline.sql
-      //      v_allowed constant text[] - 'availability' must be added for this to work.
-      // For now, we construct the payload and attempt the RPC; if the RPC rejects
-      // the field, we fall back to a direct profiles update with a warning.
+      // Note: availability is included in the update_my_profile SQL whitelist after
+      // the hardening migration. The RPC contract validates all fields against the
+      // authorized whitelist before persisting.
       const profileUpdater: Record<string, unknown> = {};
 
-      // Only include fields that are in the update_my_profile whitelist.
-      // availability is excluded here; it requires a migration to add to v_allowed.
+      // Include availability field - it is now part of the update_my_profile whitelist
       if (availability && typeof availability === "object") {
-        // @ts-expect - availability field requires SQL whitelist update
-        ;(profileUpdater as any).availability = JSON.stringify(availability);
+        profileUpdater.availability = JSON.stringify(availability);
       }
 
-      // Try the authorized RPC first
-      let rpcError: any = null;
-      let rpcData: any = null;
+      // Try the authorized RPC exclusively.
+      // No fallback to direct profiles access is permitted (see Review 6 requirements).
+      let rpcError: unknown = null;
+      let rpcData: { success: boolean; error?: string } | null = null;
       try {
         const { error, data } = await supabase.rpc("update_my_profile", {
-          p_fields: profileUpdater as any,
+          p_fields: profileUpdater as Record<string, unknown>,
         });
         rpcError = error;
-        rpcData = data;
+        rpcData = data ? { success: data.success, error: data.error?.message } : null;
       } catch (e) {
         rpcError = e;
       }
 
-      if (rpcError && (rpcError?.code === "PGRST301" || rpcError?.code === "23505")) {
-        // RPC rejected the field; fall back to direct profiles update with warning
-        console.warn(
-          "update_my_profile RPC rejected availability field (not in whitelist). "
-          + "Falling back to direct profiles update. Add 'availability' to v_allowed "
-          + "in supabase/migrations/20261216000000_verify_lawyer_privacy_baseline.sql"
-        );
-        // Fallback: direct profiles update (authorized path - no RLS expansion)
-        const { error: fetchError, data: existingProfile } = await supabase
-          .from("profiles")
-          .select("*")
-          .eq("user_id", lawyerId)
-          .single();
-
-        if (fetchError && fetchError.code !== "PGRST116") {
-          console.error("Error fetching profile:", fetchError);
-          throw fetchError;
-        }
-
-        let result: { data: any; error: any } = { data: null, error: null };
-        if (existingProfile) {
-          const updateData = {
-            ...existingProfile,
-            availability: availability,
-            updated_at: new Date().toISOString(),
-          };
-          const { error: updError, data: updData } = await supabase
-            .from("profiles")
-            .update(updateData)
-            .eq("user_id", lawyerId)
-            .select()
-            .single();
-          result = { data: updData, error: updError };
-        } else {
-          const newProfileData = {
-            user_id: lawyerId,
-            availability: availability,
-            updated_at: new Date().toISOString(),
-          };
-          const { error: insError, data: insData } = await supabase
-            .from("profiles")
-            .insert(newProfileData)
-            .select()
-            .single();
-          result = { data: insData, error: insError };
-        }
-
-        if (result.error) {
-          console.error("Save error (fallback):", result.error);
-          throw result.error;
-        }
-      } else if (rpcError) {
+      if (rpcError) {
+        // RPC failed - show recoverable error, do NOT fall back to direct profiles
         console.error("RPC error saving availability:", rpcError);
-        throw rpcError;
-      } else if (rpcData && rpcData.success) {
-        // RPC succeeded - profile data available from private RPC
-        // The availability field was accepted (whitelist may have been updated)
+        throw new Error(
+          "No se pudo guardar la disponibilidad. Inténtalo de nuevo más tarde. "
+          + (typeof rpcError === "object" && rpcError?.message
+            ? rpcError.message
+            : "Error del servidor")
+        );
+      }
+
+      if (rpcData && rpcData.success) {
+        // RPC succeeded - profile data persisted through authorized contract
+        // The availability field was accepted by the RPC whitelist
+      } else if (rpcData && !rpcData.success) {
+        // RPC returned success: false
+        throw new Error(
+          rpcData?.error?.message || "Error desconocido al guardar disponibilidad"
+        );
       }
 
       // Update original availability after successful save
