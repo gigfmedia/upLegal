@@ -674,13 +674,37 @@ export function AuthModal({ isOpen, onClose, mode, onModeChange, onLoginSuccess,
     }
 
     if (currentUser) {
-      const { data: loginProfile } = await supabase
-        .from('profiles')
-        .select('terms_accepted_at, privacy_acknowledged_at, terms_version, privacy_version')
-        .eq('id', currentUser.id)
-        .maybeSingle();
+      let loginProfile: any = null;
+      let profileError: any = null;
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('terms_accepted_at, privacy_acknowledged_at, terms_version, privacy_version')
+          .eq('id', currentUser.id)
+          .maybeSingle();
+        loginProfile = data;
+        profileError = error;
+      } catch (e) {
+        profileError = e;
+      }
+
+      // If the profile read failed, do NOT accept login; show error and offer retry
+      if (profileError) {
+        console.error('Error reading profile during login:', profileError);
+        setError('No se pudo verificar el consentimiento; por favor inténtalo de nuevo.');
+        setShowConsentRequired(true);
+        return;
+      }
 
       if (loginProfile && !hasCurrentLegalConsent(loginProfile)) {
+        onClose();
+        const redirectTo = `${window.location.pathname}${window.location.search}`;
+        navigate(`/auth/consent?redirectTo=${encodeURIComponent(redirectTo || '/')}`, { replace: true });
+        return;
+      }
+
+      // If profile read succeeded but no consent fields exist, also require consent
+      if (!loginProfile) {
         onClose();
         const redirectTo = `${window.location.pathname}${window.location.search}`;
         navigate(`/auth/consent?redirectTo=${encodeURIComponent(redirectTo || '/')}`, { replace: true });
