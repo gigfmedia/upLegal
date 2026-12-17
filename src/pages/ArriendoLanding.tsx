@@ -50,7 +50,6 @@ const ArriendoLanding = () => {
 
                 let completeResults = (results || []).filter((lawyer) => {
                     return Boolean(
-                        lawyer.pjud_verified === true &&
                         lawyer.hourly_rate_clp > 0 &&
                         lawyer.bio && lawyer.bio.trim() !== '' &&
                         lawyer.specialties && lawyer.specialties.length > 0 &&

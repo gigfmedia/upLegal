@@ -180,8 +180,14 @@ export async function searchLawyers(params: SearchParams = {}) {
     let queryBuilder = supabase
       .from('public_profiles')
       .select(select, { count: 'exact' })
-      .order('rating', { ascending: false, nullsFirst: false })
-      .order(orderBy, { ascending: orderDirection === 'asc', nullsFirst: false })
+      // Aplicar ordenamiento solo si el consumidor no especifica orderBy.
+      // Cada consumidor (CategoryLanding, ArriendoLanding, etc.) puede solicitar
+      // su propio criterio de orden (review_count, rating, etc.).
+      // Cuando orderBy no se especifica, usar rating como predeterminado.
+      .order(
+        orderBy || 'rating',
+        { ascending: orderDirection === 'asc' || !orderBy, nullsFirst: false }
+      )
       .range(from, to);
 
     // Combinamos todas las condiciones en una sola consulta

@@ -53,10 +53,10 @@ const CategoryLanding = ({ category: propCategory }: CategoryLandingProps) => {
           orderDirection: 'desc'
         });
 
-        // FILTRAR: Solo abogados con perfil completo
+        // Filtrar solo por datos completos para display, sin usar verified/pjud_verified
+        // como criterio de elegibilidad pública (ya lo hace public_profiles en el API).
         const completeResults = (results || []).filter((lawyer) => {
           return Boolean(
-            (lawyer.verified || lawyer.pjud_verified) &&
             lawyer.hourly_rate_clp > 0 &&
             lawyer.bio && lawyer.bio.trim() !== '' &&
             lawyer.specialties && lawyer.specialties.length > 0 &&
