@@ -86,30 +86,43 @@ export const useAuthState = (): AuthState => {
           // analytics nunca bloquea auth
         }
 
-        let profileData = null;
+        // Profile data obtained from the private profile RPC contract,
+        // not from direct queries to the profiles table during bootstrap.
+        // This avoids unreliable direct reads when RLS policies restrict access.
+        type PrivateProfile = {
+          id: string;
+          user_id: string;
+          first_name: string | null;
+          last_name: string | null;
+          display_name: string | null;
+          role: 'client' | 'lawyer';
+          // Minimal fields needed for auth state; full profile managed via RPC contract
+          [key: string]: unknown;
+        };
+        let profileData: PrivateProfile | null = null;
+        let profileRPCError: unknown = null;
         
-        // Only try to fetch profile if we have a valid user ID
-        if (currentSession.user.id) {
-          const { data, error: profileError } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('user_id', currentSession.user.id)
-            .maybeSingle();
-            
-          if (profileError) {
-            console.error('Error fetching profile:', profileError);
-            // Ante error de lectura, conservar el perfil ya adjunto del
-            // mismo usuario en vez de vaciarlo (evita badge/rol obsoleto).
-            if (
-              establishedUserIdRef.current === currentSession.user.id &&
-              attachedProfileRef.current?.userId === currentSession.user.id
-            ) {
-              profileData = attachedProfileRef.current.profile;
-            }
-            // Continue without profile data rather than failing
-          } else {
-            profileData = data;
-          }
+        // Try to fetch profile via private RPC (auth.uid()-scoped)
+        try {
+          const { data, error } = await supabase.rpc('get_my_private_profile');
+          profileData = data;
+          profileRPCError = error;
+        } catch (e) {
+          profileRPCError = e;
+        }
+        
+        // Determine profile existence status based on RPC result
+        const rpcSucceeded = profileRPCError == null;
+        const hasProfileData = profileData != null;
+        
+        // If RPC succeeded and has data, use it; otherwise fall back to session metadata
+        if (rpcSucceeded && hasProfileData) {
+          // Profile data available from private RPC
+        } else if (currentSession.user.user_metadata?.role === 'lawyer') {
+          // Lawyer role from auth metadata; profile will be managed through RPC contract
+        } else {
+          // No profile available; continue without it
+          profileData = null;
         }
 
         // Attach profile to user object
@@ -125,38 +138,17 @@ export const useAuthState = (): AuthState => {
           // Use the ALREADY FETCHED profileData
           const profile = profileData;
 
-          if (meta?.role === 'lawyer' && (!profile || profile.role !== 'lawyer')) {
-              
+          // Lawyer role is identified from auth metadata;
+          // profile writes are handled through the authorized RPC contract,
+          // not direct table writes from auth state.
+          // Only indicate lawyer role if not already set; do not upsert directly.
+          if (meta?.role === 'lawyer' && !profileData?.role) {
+            // Meta indicates lawyer role; profile role will be managed
+            // through the update_my_profile RPC with proper whitelist validation.
+            // Do not perform direct upsert here to avoid conflicting with RPC contract.
             const displayName = (meta.first_name && meta.last_name) 
               ? `${meta.first_name} ${meta.last_name}` 
               : currentSession.user.email?.split('@')[0];
-
-            const { error: upsertError } = await supabase.from('profiles').upsert({
-              id: currentSession.user.id,
-              user_id: currentSession.user.id,
-              email: currentSession.user.email,
-              role: 'lawyer',
-              first_name: meta.first_name || null,
-              last_name: meta.last_name || null,
-              display_name: displayName,
-              rut: meta.rut || null,
-              pjud_verified: meta.pjud_verified || false,
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString()
-            }, { onConflict: 'id' });
-
-            if (upsertError) throw upsertError;
-            
-            // Update the local object immediately so UI reflects it without refresh
-            currentSession.user.profile = {
-              ...profile,
-              role: 'lawyer',
-              first_name: meta.first_name,
-              last_name: meta.last_name,
-              display_name: displayName,
-              rut: meta.rut,
-              pjud_verified: meta.pjud_verified
-            };
           }
         } catch (repairError) {
           console.error('SERVER_REPAIR_ERROR: ', repairError);

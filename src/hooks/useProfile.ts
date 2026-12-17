@@ -129,8 +129,17 @@ export function useProfile(userId?: string) {
     try {
       setLoading(true);
       // Owner-scoped: try private profile RPC first (uses auth.uid(), limited to owner)
-      let privateProfile: any = null;
-      let privateErr: any = null;
+      type PrivateProfile = {
+        id: string;
+        user_id: string;
+        first_name: string | null;
+        last_name: string | null;
+        display_name: string | null;
+        role: 'client' | 'lawyer';
+        [key: string]: unknown;
+      };
+      let privateProfile: PrivateProfile | null = null;
+      let privateErr: unknown = null;
       try {
         const { data, error } = await supabase.rpc('get_my_private_profile');
         privateProfile = data;
@@ -144,8 +153,16 @@ export function useProfile(userId?: string) {
       const hasPrivateData = privateProfile != null;
 
       // Try to get public profile data only if RPC didn't succeed or we need fallback
-      let publicProfile: any = null;
-      let pubErr: any = null;
+      type PublicProfile = {
+        id: string;
+        user_id: string;
+        first_name: string | null;
+        last_name: string | null;
+        display_name: string | null;
+        [key: string]: unknown;
+      };
+      let publicProfile: PublicProfile | null = null;
+      let pubErr: unknown = null;
       if (!rpcSucceeded) {
         // RPC failed; try public view as fallback for unlisted owners
         try {
@@ -226,6 +243,9 @@ export function useProfile(userId?: string) {
         available_for_hire: availableForHire,
         bar_number: publicProfile?.bar_number ?? null,
         // meet_link and verification_documents are owner-scoped; exposed only in editor contexts
+        study_start_year: publicProfile?.study_start_year ?? privateProfile?.data?.study_start_year ?? null,
+        study_end_year: publicProfile?.study_end_year ?? privateProfile?.data?.study_end_year ?? null,
+        meet_link: privateProfile?.data?.meet_link ?? null,
         created_at: publicProfile?.created_at || privateProfile?.data?.created_at || new Date().toISOString(),
         updated_at: publicProfile?.updated_at ?? privateProfile?.data?.updated_at ?? null
       };
