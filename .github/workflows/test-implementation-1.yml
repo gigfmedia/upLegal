@@ -28,10 +28,17 @@ jobs:
           --health-retries 5
 
     steps:
-      - name: Checkout repository
+      - name: Checkout main repository
         uses: actions/checkout@v4
         with:
           path: /workspace
+
+      - name: Checkout security/profiles-phase-1 branch
+        uses: actions/checkout@v4
+        with:
+          repository: gigfmedia/upLegal
+          ref: security/profiles-phase-1
+          path: /workspace/phase1_worktree
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -117,7 +124,7 @@ jobs:
           -- Otorgar SELECT global inicial sobre profiles (será reemplazado por la migración UP)
           GRANT SELECT ON public.profiles TO anon;
           GRANT SELECT ON public.profiles TO authenticated;
-EOSQL
+        EOSQL
 
       - name: Aplicar migración UP (solo una vez)
         if: inputs.migrate_up == 'true'
