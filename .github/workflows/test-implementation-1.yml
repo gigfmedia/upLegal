@@ -5,7 +5,6 @@ on:
     inputs:
       migrate_up:
         description: 'Aplicar migración UP'
-        description-is: 'Whether to apply the UP migration'
         default: 'true'
         type: boolean
 
