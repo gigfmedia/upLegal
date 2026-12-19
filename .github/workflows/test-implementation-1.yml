@@ -1,6 +1,9 @@
 name: Test Implementation 1
 
 on:
+  push:
+    branches:
+      - security/profiles-phase-1
   workflow_dispatch:
     inputs:
       migrate_up:
@@ -125,7 +128,7 @@ jobs:
 
           ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
           GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
-          GRANT SELECT, UPDATE (first_name, public_listing_consent) ON public.profiles TO authenticated;
+          GRANT UPDATE (first_name) ON public.profiles TO authenticated;
           GRANT ALL PRIVILEGES ON public.profiles TO service_role;
 
           INSERT INTO auth.users (id) VALUES
