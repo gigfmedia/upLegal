@@ -7,7 +7,9 @@ ADD COLUMN public_listing_consent_at TIMESTAMPTZ,
 ADD COLUMN public_listing_consent_version TEXT;
 
 -- Create public view with whitelist and filters, with invoker security
-CREATE OR REPLACE VIEW public.profiles_public AS
+CREATE OR REPLACE VIEW public.profiles_public
+WITH (security_invoker = true)
+AS
 SELECT
     id,
     first_name,
@@ -26,8 +28,7 @@ SELECT
 FROM public.profiles
 WHERE role = 'lawyer'
   AND blocked = false
-  AND public_listing_consent = true
-WITH (security_invoker = true);
+  AND public_listing_consent = true;
 
 -- Grant SELECT on the view to anon and authenticated (the view grants access only to whitelisted columns)
 GRANT SELECT ON public.profiles_public TO anon, authenticated;
