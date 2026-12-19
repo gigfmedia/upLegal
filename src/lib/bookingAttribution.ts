@@ -51,13 +51,8 @@ export function persistArticleSlug(
   sourcePath?: string | null,
 ) {
   if (!slug) {
-    // Clear attribution if slug is explicitly empty/unset
-    try {
-      sessionStorage.removeItem(ARTICLE_SLUG_KEY);
-      sessionStorage.removeItem(ARTICLE_TARGET_KEY);
-      sessionStorage.removeItem(ARTICLE_SOURCE_KEY);
-      sessionStorage.removeItem(ARTICLE_ENGAGED_KEY);
-    } catch {}
+    // Si el slug está vacío, no modificar el estado existente.
+    // La limpieza explícita debe hacerse mediante clearArticleAttribution().
     return;
   }
   try {

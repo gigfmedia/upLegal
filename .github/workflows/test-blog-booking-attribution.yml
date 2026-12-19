@@ -34,16 +34,16 @@ jobs:
         run: npm ci
 
       - name: Type check
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: Run bookingAttribution tests
-        run: npx vitest run src/lib/bookingAttribution.test.ts 2>&1 || true
+        run: npx vitest run src/lib/bookingAttribution.test.ts
 
       - name: Run blog component tests
-        run: npx vitest run src/components/blog/ 2>&1 || true
+        run: npx vitest run src/components/blog/
 
       - name: Run build
-        run: npx vite build 2>&1 || true
+        run: npx vite build
 
       - name: Upload artifacts
         if: always()
