@@ -53,11 +53,18 @@ REVOKE SELECT (id, first_name, last_name, display_name, avatar_url, specialties,
       ON public.profiles FROM authenticated;
 
 -- 3. Reotorgar exclusivamente las columnas necesarias para el funcionamiento
+--    de profiles_public y sus filtros. security_invoker exige SELECT sobre
+--    cada columna que la vista proyecta, además de las columnas del WHERE.
+GRANT SELECT (id, first_name, last_name, display_name, avatar_url, specialties,
+              location, website, available_for_hire, rating, review_count,
+              experience_years, hourly_rate_clp, contact_fee_clp)
+      ON public.profiles TO anon, authenticated;
+
 --    previsto de profiles_public y sus filtros role, blocked y public_listing_consent.
 --    Con security_invoker = true,anon y authenticated pueden leer estas columnas
 --    directamente sobre la tabla; el filtrado de filas lo hacen las políticas RLS.
 GRANT SELECT (role, blocked, public_listing_consent)
-      ON public.profiles TOanon;
+      ON public.profiles TO anon;
 
 GRANT SELECT (role, blocked, public_listing_consent)
       ON public.profiles TO authenticated;
@@ -65,7 +72,7 @@ GRANT SELECT (role, blocked, public_listing_consent)
 -- 3b. Adicionalmente, conceder el identificador de fila para que las políticas
 --    de propiedad (auth.uid() = id) tengan el contexto necesario.
 GRANT SELECT (id)
-      ON public.profiles TOanon;
+      ON public.profiles TO anon;
 
 GRANT SELECT (id)
       ON public.profiles TO authenticated;
