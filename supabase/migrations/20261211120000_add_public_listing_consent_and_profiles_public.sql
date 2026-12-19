@@ -5,16 +5,10 @@ BEGIN
     -- Drop policies that conflict with the new consent-based public view model.
     -- "Public profiles are viewable by everyone" (qual true) is incompatible with
     -- the new filtered view that requires public_listing_consent = true.
-    EXECUTE format('DROP POLICY IF EXISTS %I ON public.profiles', 'Public profiles are viewable by everyone');
-    -- "Public can view lawyer profiles" references profile_setup_completed, not public_listing_consent.
-    EXECUTE format('DROP POLICY IF EXISTS %I ON public.profiles', 'Public can view lawyer profiles');
-    -- "Users can update their own profile" and "Users can insert their own profile"
-    -- have role-based qualifications that conflict with the new auth.uid() = id model.
-    EXECUTE format('DROP POLICY IF EXISTS %I ON public.profiles', 'Users can update their own profile');
-    EXECUTE format('DROP POLICY IF EXISTS %I ON public.profiles', 'Users can insert their own profile');
-END $$;
-
-
+    DROP POLICY IF EXISTS "Public profiles are viewable by everyone" ON public.profiles;
+    DROP POLICY IF EXISTS "Public can view lawyer profiles" ON public.profiles;
+    DROP POLICY IF EXISTS "Users can update their own profile" ON public.profiles;
+    DROP POLICY IF EXISTS "Users can insert their own profile" ON public.profiles;
 ALTER TABLE public.profiles
 ADD COLUMN public_listing_consent BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN public_listing_consent_at TIMESTAMPTZ,
