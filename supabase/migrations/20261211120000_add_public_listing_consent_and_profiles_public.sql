@@ -1,6 +1,20 @@
 -- Add consent and timestamp columns to profiles
 -- Estos ADD COLUMN no son idempotentes; la migración está diseñada para
--- ejecutarse una sola vez sobre una base limpia.
+-- ejecutarse una sola vez sobre una base limpia.DO $$
+BEGIN
+    -- Drop policies that conflict with the new consent-based public view model.
+    -- "Public profiles are viewable by everyone" (qual true) is incompatible with
+    -- the new filtered view that requires public_listing_consent = true.
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.profiles', 'Public profiles are viewable by everyone');
+    -- "Public can view lawyer profiles" references profile_setup_completed, not public_listing_consent.
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.profiles', 'Public can view lawyer profiles');
+    -- "Users can update their own profile" and "Users can insert their own profile"
+    -- have role-based qualifications that conflict with the new auth.uid() = id model.
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.profiles', 'Users can update their own profile');
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.profiles', 'Users can insert their own profile');
+END $$;
+
+
 ALTER TABLE public.profiles
 ADD COLUMN public_listing_consent BOOLEAN NOT NULL DEFAULT false,
 ADD COLUMN public_listing_consent_at TIMESTAMPTZ,
@@ -77,6 +91,32 @@ GRANT SELECT (id)
 
 GRANT SELECT (id)
       ON public.profiles TO authenticated;
+GRANT SELECT (first_name) ON public.profiles TO anon;
+GRANT SELECT (first_name) ON public.profiles TO authenticated;
+GRANT SELECT (last_name) ON public.profiles TO anon;
+GRANT SELECT (last_name) ON public.profiles TO authenticated;
+GRANT SELECT (display_name) ON public.profiles TO anon;
+GRANT SELECT (display_name) ON public.profiles TO authenticated;
+GRANT SELECT (avatar_url) ON public.profiles TO anon;
+GRANT SELECT (avatar_url) ON public.profiles TO authenticated;
+GRANT SELECT (specialties) ON public.profiles TO anon;
+GRANT SELECT (specialties) ON public.profiles TO authenticated;
+GRANT SELECT (location) ON public.profiles TO anon;
+GRANT SELECT (location) ON public.profiles TO authenticated;
+GRANT SELECT (website) ON public.profiles TO anon;
+GRANT SELECT (website) ON public.profiles TO authenticated;
+GRANT SELECT (available_for_hire) ON public.profiles TO anon;
+GRANT SELECT (available_for_hire) ON public.profiles TO authenticated;
+GRANT SELECT (rating) ON public.profiles TO anon;
+GRANT SELECT (rating) ON public.profiles TO authenticated;
+GRANT SELECT (review_count) ON public.profiles TO anon;
+GRANT SELECT (review_count) ON public.profiles TO authenticated;
+GRANT SELECT (experience_years) ON public.profiles TO anon;
+GRANT SELECT (experience_years) ON public.profiles TO authenticated;
+GRANT SELECT (hourly_rate_clp) ON public.profiles TO anon;
+GRANT SELECT (hourly_rate_clp) ON public.profiles TO authenticated;
+GRANT SELECT (contact_fee_clp) ON public.profiles TO anon;
+GRANT SELECT (contact_fee_clp) ON public.profiles TO authenticated;
 
 -- 4. Mantener intactos los privilegios de service_role (sin modificaciones).
 --    Queda fuera del alcance de esta migración; el service_role conserva sus
