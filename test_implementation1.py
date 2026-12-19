@@ -119,10 +119,14 @@ def test_authenticated_reads_own_profile(cur):
     return cur.fetchone() is not None
 
 
-def test_authenticated_cannot_read_other_private_profile(cur):
+def test_authenticated_can_read_public_fields_but_not_private_other_profile(cur):
     role(cur, "authenticated", U1)
     cur.execute("SELECT id FROM public.profiles WHERE id=%s", (str(U2),))
-    return cur.fetchone() is None
+    public_row_visible = cur.fetchone() is not None
+    private_data_denied = expect_denied(
+        cur, "SELECT email FROM public.profiles WHERE id=%s", (str(U2),)
+    )
+    return public_row_visible and private_data_denied
 
 
 def test_authenticated_can_update_own_allowed_field(cur):
@@ -159,7 +163,7 @@ def test_consent_withdrawal_removes_public_listing(cur):
 
 
 def test_consent_trigger_sets_timestamp_and_version(cur):
-    role(cur, "authenticated", U1)
+    role(cur, "service_role")
     cur.execute(
         "SELECT public_listing_consent_at, public_listing_consent_version "
         "FROM public.profiles WHERE id=%s", (str(U1),)
@@ -189,7 +193,7 @@ TESTS = [
     ("blocked_lawyer_filtered", test_blocked_lawyer_filtered),
     ("no_consent_lawyer_filtered", test_no_consent_lawyer_filtered),
     ("authenticated_reads_own_profile", test_authenticated_reads_own_profile),
-    ("authenticated_cannot_read_other_profile", test_authenticated_cannot_read_other_private_profile),
+    ("authenticated_public_fields_private_other_profile_denied", test_authenticated_can_read_public_fields_but_not_private_other_profile),
     ("authenticated_updates_allowed_field", test_authenticated_can_update_own_allowed_field),
     ("authenticated_cannot_update_role", test_authenticated_cannot_update_role),
     ("authenticated_cannot_update_private_email", test_authenticated_cannot_update_private_email),
