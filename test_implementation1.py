@@ -35,14 +35,13 @@ def get_conn():
     return conn
 
 
-def db_execute(cur, sql):
-    """Ejecutar una query de string completo (sin interpolación %s de psycopg2)."""
-    cur.execute(sql)
+def db_execute(cur, sql, params=None):
+    """Ejecutar una query usando psycopg2 con parámetros seguros."""
+    if params:
+        cur.execute(sql, params)
+    else:
+        cur.execute(sql)
 
-
-# ---- Tests definidos (ordenados para ejecutarse) ----
-
-# ---- Tests de 'anon' (5 pruebas) ----
 
 def test_anon_profiles_public(cur):
     """Test 1: anon consulta profiles_public."""
@@ -89,18 +88,16 @@ def test_anon_no_blocked_lawyers(cur):
     return result is not None and result[0] == 0  # PASS si 0 bloqueados
 
 
-# ---- Tests de 'authenticated' (10 pruebas) ----
-
 def test_authenticated_own_profile(cur):
     """Test 5: authenticated consulta su propio perfil usando auth.uid()."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_1)
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_1),))
     db_execute(cur, "SELECT id, first_name FROM profiles WHERE auth.uid() = id LIMIT 1;")
     return cur.fetchone() is not None
 
 
 def test_authenticated_no_other_profile(cur):
     """Test 6: authenticated no consulta perfil ajeno."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_1)
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_1),))
     db_execute(cur, "SELECT id, first_name FROM profiles WHERE auth.uid() != id LIMIT 1;")
     fetch = cur.fetchone()
     return fetch is None  # PASS si no hay resultado (no puede ver ajeno)
@@ -108,7 +105,7 @@ def test_authenticated_no_other_profile(cur):
 
 def test_authenticated_update_first_name(cur):
     """Test 7: authenticated puede actualizar first_name propio y lo restaura."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_1)
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_1),))
     db_execute(cur, "UPDATE profiles SET first_name = 'Juan Actualizado' WHERE auth.uid() = id;")
     db_execute(cur, "SELECT first_name FROM profiles WHERE auth.uid() = id;")
     fetch = cur.fetchone()
@@ -119,7 +116,7 @@ def test_authenticated_update_first_name(cur):
 
 def test_authenticated_no_update_role(cur):
     """Test 8: authenticated no actualiza role."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_1)
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_1),))
     db_execute(cur, "UPDATE profiles SET role = 'admin' WHERE auth.uid() = id;")
     db_execute(cur, "SELECT role FROM profiles WHERE auth.uid() = id;")
     fetch = cur.fetchone()
@@ -130,7 +127,7 @@ def test_authenticated_no_update_role(cur):
 
 def test_authenticated_no_update_role2(cur):
     """Test 8b: authenticated no actualiza role (segunda verificación)."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_1)
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_1),))
     db_execute(cur, "UPDATE profiles SET role = 'superadmin' WHERE auth.uid() = id;")
     db_execute(cur, "SELECT role FROM profiles WHERE auth.uid() = id;")
     fetch = cur.fetchone()
@@ -141,7 +138,7 @@ def test_authenticated_no_update_role2(cur):
 
 def test_authenticated_no_update_pjud_verified(cur):
     """Test 9: authenticated no puede modificar pjud_verified."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_1)
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_1),))
     db_execute(cur, "UPDATE profiles SET pjud_verified = true WHERE auth.uid() = id;")
     db_execute(cur, "SELECT pjud_verified FROM profiles WHERE auth.uid() = id;")
     fetch = cur.fetchone()
@@ -152,25 +149,25 @@ def test_authenticated_no_update_pjud_verified(cur):
 
 def test_authenticated_no_update_tokens(cur):
     """Test 10: authenticated no puede modificar credenciales privadas."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_1)
-    db_execute(cur, "UPDATE profiles SET public_listing_consent = 'sk_test_fake' WHERE auth.uid() = id;")
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_1),))
+    db_execute(cur, "UPDATE profiles SET public_listing_consent = 'invalid_token' WHERE auth.uid() = id;")
     db_execute(cur, "SELECT public_listing_consent FROM profiles WHERE auth.uid() = id;")
     fetch = cur.fetchone()
     # Restaurar
     db_execute(cur, "UPDATE profiles SET public_listing_consent = false WHERE auth.uid() = id;")
-    # Si el update fue exitoso (fetch tiene 'sk_test_fake'), es FAIL (debería estar denegado)
+    # Si el update fue exitoso (fetch tiene 'invalid_token'), es FAIL (debería estar denegado)
     # Si fetch es None o distinto, es PASS (update denegado por permisos)
-    return fetch is None or fetch[0] != "sk_test_fake"
+    return fetch is None or fetch[0] != "invalid_token"
 
 
 def test_authenticated_no_other_profile_update(cur):
     """Test 11: authenticated no puede modificar perfil ajeno."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_1)
-    db_execute(cur, "UPDATE profiles SET first_name = 'Hack' WHERE id = '%s';" % str(UUID_USER_2))
-    db_execute(cur, "SELECT first_name FROM profiles WHERE id = '%s';" % str(UUID_USER_2))
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_1),))
+    db_execute(cur, "UPDATE profiles SET first_name = 'Hack' WHERE id = %s;", (str(UUID_USER_2),))
+    db_execute(cur, "SELECT first_name FROM profiles WHERE id = %s;", (str(UUID_USER_2),))
     fetch = cur.fetchone()
     # Restaurar nombre del perfil ajeno
-    db_execute(cur, "UPDATE profiles SET first_name = 'Maria' WHERE id = '%s';" % str(UUID_USER_2))
+    db_execute(cur, "UPDATE profiles SET first_name = 'Maria' WHERE id = %s;", (str(UUID_USER_2),))
     # Si fetch tiene 'Hack', es FAIL (debería estar denegado)
     # Si fetch es None o distinto, es PASS (update denegado)
     return fetch is None or fetch[0] != "Hack"
@@ -178,7 +175,7 @@ def test_authenticated_no_other_profile_update(cur):
 
 def test_authenticated_update_first_name_user2(cur):
     """Test 7b: authenticated actualiza first_name de UUID_USER_2 y lo restaura."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_2)
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_2),))
     db_execute(cur, "UPDATE profiles SET first_name = 'Maria Actualizada' WHERE auth.uid() = id;")
     db_execute(cur, "SELECT first_name FROM profiles WHERE auth.uid() = id;")
     fetch = cur.fetchone()
@@ -187,28 +184,26 @@ def test_authenticated_update_first_name_user2(cur):
     return fetch is not None and fetch[0] == "Maria"
 
 
-# ---- Tests adicionales (2 pruebas) ----
-
 def test_consent_withdrawal(cur):
     """Test 12: authenticated retira consentimiento y perfil desaparece del directorio."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_1)
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_1),))
     # Verificar que está en profiles_public antes
-    db_execute(cur, "SELECT count(*) FROM profiles_public WHERE id = '%s';" % str(UUID_USER_1))
+    db_execute(cur, "SELECT count(*) FROM profiles_public WHERE id = %s;", (str(UUID_USER_1),))
     before = cur.fetchone()[0]
     # Retirar consentimiento
-    db_execute(cur, "UPDATE profiles SET public_listing_consent = false WHERE id = '%s';" % str(UUID_USER_1))
+    db_execute(cur, "UPDATE profiles SET public_listing_consent = false WHERE id = %s;", (str(UUID_USER_1),))
     # Verificar que ya no está en profiles_public
-    db_execute(cur, "SELECT count(*) FROM profiles_public WHERE id = '%s';" % str(UUID_USER_1))
+    db_execute(cur, "SELECT count(*) FROM profiles_public WHERE id = %s;", (str(UUID_USER_1),))
     after = cur.fetchone()[0]
     # Restablecer consentimiento
-    db_execute(cur, "UPDATE profiles SET public_listing_consent = true WHERE id = '%s';" % str(UUID_USER_1))
+    db_execute(cur, "UPDATE profiles SET public_listing_consent = true WHERE id = %s;", (str(UUID_USER_1),))
     # PASS si after < before (perfil desaparecido del directorio público)
     return after < before
 
 
 def test_trigger_timestamp(cur):
     """Test 14: trigger actualiza el valor de public_listing_consent cuando cambia."""
-    db_execute(cur, "SET app.jwt_sub = '%s';" % UUID_USER_1)
+    db_execute(cur, "SET app.jwt_sub = %s;", (str(UUID_USER_1),))
     # Verificar estado actual
     db_execute(cur, "SELECT public_listing_consent FROM profiles WHERE auth.uid() = id;")
     before = cur.fetchone()[0]
@@ -222,16 +217,12 @@ def test_trigger_timestamp(cur):
     return after == False
 
 
-# ---- Test service_role (1 prueba) ----
-
 def test_service_role_permissions(cur):
     """Test 15: service_role conserva sus permisos autorizados."""
     db_execute(cur, "SET ROLE service_role; SELECT count(*) FROM profiles;")
     result = cur.fetchone()
     return result is not None and result[0] > 0
 
-
-# ---- Función principal con contador y reporte ---
 
 def main():
     conn = get_conn()
@@ -240,7 +231,7 @@ def main():
     results = {
         "overall": None,
         "executed": 0,
-        "total": 17,
+        "total": 0,
         "passed": 0,
         "failed": 0,
         "errors": 0,
