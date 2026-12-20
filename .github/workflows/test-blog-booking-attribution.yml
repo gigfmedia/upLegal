@@ -38,12 +38,15 @@ jobs:
 
       - name: Run bookingAttribution tests
         run: npx vitest run src/lib/bookingAttribution.test.ts
+        if: ${{ !cancelled() }}
 
       - name: Run blog component tests
         run: npx vitest run src/components/blog/
+        if: ${{ !cancelled() }}
 
       - name: Run build
         run: npx vite build
+        if: ${{ !cancelled() }}
 
       - name: Upload artifacts
         if: always()
