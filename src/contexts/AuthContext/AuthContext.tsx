@@ -28,7 +28,12 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
         .single();
 
       // 2️⃣ Datos privados mediante RPC segura (solo campos necesarios para el perfil propio)
-      const { data: privateProfile, error: privErr } = await supabase.rpc('get_my_private_profile');\n      // Validar éxito del RPC privado\n      if (privErr || !privateProfile?.success) {\n        console.error('[Auth] Error en get_my_private_profile:', privErr, privateProfile);\n        throw new Error('Error al obtener perfil privado');\n      }
+      const { data: privateProfile, error: privErr } = await supabase.rpc('get_my_private_profile');
+      // Validar éxito del RPC privado
+      if (privErr || !privateProfile?.success) {
+        console.error('[Auth] Error en get_my_private_profile:', privErr, privateProfile);
+        throw new Error('Error al obtener perfil privado');
+      }
 
       // Fusionar ambos resultados; si privateProfile falla, usamos solo los datos públicos
       const safeProfile: Profile = {
