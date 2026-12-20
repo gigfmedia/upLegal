@@ -20,7 +20,13 @@ describe('V2 article_slug persistence', () => {
   beforeEach(() => {
     sessionStorage.clear();
     Object.defineProperty(window, 'location', {
-      value: { pathname: '/blog/cese-de-convivencia-chile-2026', search: '', hostname: 'legalup.cl' },
+      value: { 
+        pathname: '/blog/cese-de-convivencia-chile-2026', 
+        search: '', 
+        hostname: 'legalup.cl',
+        origin: 'https://legalup.cl',
+        href: 'https://legalup.cl/blog/cese-de-convivencia-chile-2026'
+      },
       writable: true,
     });
   });
@@ -64,7 +70,9 @@ describe('V2 article_slug persistence', () => {
     // Simulate full chain: V2 click then booking page reads
     sessionStorage.clear();
     Object.defineProperty(window, 'location', {
-      value: { pathname: '/blog/cuanto-demora-juicio-desalojo-chile-2026', search: '', hostname: 'legalup.cl' },
+      value: { pathname: '/blog/cuanto-demora-juicio-desalojo-chile-2026', search: '', hostname: 'legalup.cl',
+        origin: 'https://legalup.cl', href: 'https://legalup.cl/blog/cuanto-demora-juicio-desalojo-chile-2026'
+      },
       writable: true,
     });
     const { default: BlogContextualCTAV2 } = await import('./BlogContextualCTAV2');
