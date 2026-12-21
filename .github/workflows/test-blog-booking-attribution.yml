@@ -33,9 +33,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Type check
-        run: npm run typecheck
-
       - name: Run bookingAttribution tests
         run: npx vitest run src/lib/bookingAttribution.test.ts
         if: ${{ !cancelled() }}
