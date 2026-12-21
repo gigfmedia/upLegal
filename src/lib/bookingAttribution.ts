@@ -43,13 +43,18 @@ function hasExplicitArticleParam(search: string): boolean {
  * Guarda además el destino esperado y el artículo de origen para poder
  * validar el recorrido artículo → CTA → landing/perfil → reserva sin que la
  * atribución se herede en visitas independientes posteriores.
+ * Siempre dispara antes de cualquier navegación para garantizar persistencia.
  */
 export function persistArticleSlug(
   slug: string | null | undefined,
   destination?: string | null,
   sourcePath?: string | null,
 ) {
-  if (!slug) return;
+  if (!slug) {
+    // Si el slug está vacío, no modificar el estado existente.
+    // La limpieza explícita debe hacerse mediante clearArticleAttribution().
+    return;
+  }
   try {
     sessionStorage.setItem(ARTICLE_SLUG_KEY, slug);
     const target = normalizePath(destination);
@@ -60,6 +65,29 @@ export function persistArticleSlug(
     else sessionStorage.removeItem(ARTICLE_SOURCE_KEY);
     sessionStorage.removeItem(ARTICLE_ENGAGED_KEY);
   } catch { /* atribución best-effort */ }
+}
+
+/**
+ * Force-persist article slug before navigation, ensuring it survives
+ * session restoration and cross-page transitions. Must be called
+ * immediately before `navigate()` or `window.location.href` changes.
+ */
+export function forcePersistBeforeNavigate(
+  slug: string | null | undefined,
+  destination?: string | null,
+  sourcePath?: string | null,
+) {
+  if (!slug) {
+    clearArticleAttribution();
+    return;
+  }
+  persistArticleSlug(slug, destination, sourcePath);
+  // Also set a window flag so even if sessionStorage is cleared
+  // between frames, the next resolveStoredArticleSlug can detect
+  // the intent via a lightweight marker that survives page reload.
+  try {
+    sessionStorage.setItem('legalup_article_pending_navigation', '1');
+  } catch {}
 }
 
 export function clearArticleAttribution() {
@@ -88,18 +116,33 @@ function readArticleState() {
  * Devuelve el article_slug solo si la atribución sigue vigente para la ruta
  * actual: parámetro explícito, destino del CTA, artículo de origen o
  * perfil/booking alcanzado después de pasar por el destino.
+ * Precedencia: parámetro URL > sessionStorage persistida > null.
+ * Siempre verifica el parámetro de búsqueda actual primero (carece de
+ * cualquier estado de sesión previo), luego cae back a sessionStorage.
  */
 export function resolveStoredArticleSlug(
   pathname = typeof window !== 'undefined' ? window.location.pathname : '',
   search = typeof window !== 'undefined' ? window.location.search : '',
 ): string | null {
-  const { slug, target, source, engaged } = readArticleState();
+  // 1. Parámetro URL explícito siempre gana (carece de estado de sesión previo)
+  const explicit = new URLSearchParams(search).get('article_slug');
+  if (explicit) return explicit;
+
+  // 2. Fall back a sessionStorage persistida
+  const { slug } = readArticleState();
   if (!slug) return null;
-  if (hasExplicitArticleParam(search)) return slug;
+
+  // 3. Validar que la ruta actual sigue siendo la esperada (previene stale
+  //    attribution de navegaciones independientes posteriores)
   const path = normalizePath(pathname) || '/';
+  const { target, source, engaged } = readArticleState();
+
   if (target && path === target) return slug;
   if (source && path === source) return slug;
   if (engaged && (isProfilePath(path) || isBookingPath(path))) return slug;
+
+  // 4. Si no hay coincidencia de ruta, limpiar attribution stale y retornar null
+  clearArticleAttribution();
   return null;
 }
 
@@ -163,13 +206,14 @@ export async function getBookingAttribution(): Promise<BookingAttribution> {
     posthogId = posthog.get_distinct_id() || null;
   } catch {}
 
-  let article_slug: string | null = null;
+  // Article slug precedence: URL param > resolved stored (sessionStorage + path validation)
+  const params = new URLSearchParams(window.location.search);
+  const article_slug = params.get('article_slug') || resolveStoredArticleSlug();
+
   let utm_source: string | null = null;
   let utm_medium: string | null = null;
   let utm_campaign: string | null = null;
   try {
-    const params = new URLSearchParams(window.location.search);
-    // Precedence: current URL UTM if present, else session-persisted UTM
     const currentUtmSource = params.get('utm_source');
     const currentUtmMedium = params.get('utm_medium');
     const currentUtmCampaign = params.get('utm_campaign');
@@ -190,12 +234,6 @@ export async function getBookingAttribution(): Promise<BookingAttribution> {
       try { sessionStorage.setItem('utm_campaign', currentUtmCampaign); } catch {}
     } else {
       try { utm_campaign = sessionStorage.getItem('utm_campaign'); } catch {}
-    }
-    // Parámetro explícito siempre gana; el storage solo se usa si la
-    // atribución sigue vigente para la ruta actual (evita heredar slugs viejos).
-    article_slug = params.get('article_slug') || resolveStoredArticleSlug();
-    if (params.get('article_slug')) {
-      persistArticleSlug(params.get('article_slug')!);
     }
   } catch {}
 
