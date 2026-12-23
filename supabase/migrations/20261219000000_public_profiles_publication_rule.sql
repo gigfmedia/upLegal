@@ -28,6 +28,17 @@ BEGIN
   END IF;
 END$$;
 
+-- Transición de datos: inicializar public_listing_enabled para los perfiles que
+-- cumplían la política de publicación anterior (hourly_rate_clp > 0).
+-- Este paso es idempotente: si la columna ya existe y contiene true, no cambia nada.
+-- Si la columna es nueva (valor por defecto false), marca como publicados los perfiles
+-- que la política anterior consideraba elegibles para el escaparate público.
+UPDATE public.profiles
+SET public_listing_enabled = true
+WHERE role = 'lawyer'
+  AND COALESCE(blocked, false) = false
+  AND hourly_rate_clp > 0;
+
 -- Vista compartida pública con contrato histórico de 38 columnas.
 -- Deriva pjud_verified y verified usando identity_verified, tal como la definición original.
 -- Filtro de publicación: solo abogados con public_listing_enabled = true y no bloqueados.
