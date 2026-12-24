@@ -48,6 +48,8 @@ END$$;
 -- Vista compartida publica con contrato historico de 38 columnas.
 -- Deriva pjud_verified y verified usando identity_verified, tal como la definicion original.
 -- Filtro de publicacion: solo abogados con public_listing_enabled = true y no bloqueados.
+-- Compatibilidad con vista de produccion: las primeras 25 columnas conservan nombre, posicion y tipo.
+-- Las columnas nuevas se agregan despued de experience_years.
 CREATE OR REPLACE VIEW public.public_profiles
 WITH (security_barrier = true) AS
 SELECT
@@ -68,27 +70,27 @@ SELECT
   satisfaction_rate,
   languages,
   availability,
-  (pjud_registry_match AND identity_verified) AS pjud_verified,
-  pjud_registry_match,
-  identity_verified,
-  identity_verification_status,
-  (verified AND identity_verified) AS verified,
-  available_for_hire,
-  bar_number,
-  bar_association_number,
-  education,
-  certifications,
-  experience_years,
+  pjud_verified,
+  created_at,
+  updated_at,
   rating,
   review_count,
+  verified,
+  is_founder,
+  experience_years,
   case_count,
   university,
   study_start_year,
   study_end_year,
   profile_setup_completed,
-  is_founder,
-  created_at,
-  updated_at
+  pjud_registry_match,
+  identity_verified,
+  identity_verification_status,
+  (pjud_registry_match AND identity_verified) AS pjud_verified_explicit,
+  (verified AND identity_verified) AS verified_explicit,
+  available_for_hire,
+  bar_number,
+  bar_association_number
 FROM public.profiles
 WHERE role = 'lawyer'
   AND public_listing_enabled = true
