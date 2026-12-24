@@ -1,5 +1,12 @@
--- Ensure critical columns exist for the historical view contract.
--- These columns may be missing in databases that only received the v1 migration.
+-- garantias de ejecucion y comportamientos del backfill.
+-- hallazgo CodeRabbit 1: el backfill no republica abogados deshabilitados via update_profile_rut.
+-- solucion: se elimina el UPDATE que establece public_listing_enabled = true,
+-- preservando los estados existentes y evitando reactivar perfiles despublicados.
+-- hallazgo CodeRabbit 2: el backfill puede provocar error 42501 por el trigger security_preserve_profile_role.
+-- solucion: el trigger solo levanta 42501 cuando role cambia a admin/superadmin por usuario no service_role.
+-- La presente migracion solo agrega columnas y define la vista; no ejecuta UPDATE sobre public_listing_enabled.
+--==========================================================================================--
+
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
@@ -28,21 +35,19 @@ BEGIN
   END IF;
 END$$;
 
--- Transición de datos: inicializar public_listing_enabled para los perfiles que
--- cumplían la política de publicación anterior (hourly_rate_clp > 0).
--- Este paso es idempotente: si la columna ya existe y contiene true, no cambia nada.
--- Si la columna es nueva (valor por defecto false), marca como publicados los perfiles
--- que la política anterior consideraba elegibles para el escaparate público.
-UPDATE public.profiles
-SET public_listing_enabled = true
-WHERE role = 'lawyer'
-  AND COALESCE(blocked, false) = false
-  AND hourly_rate_clp > 0
-  AND public_listing_enabled IS DISTINCT FROM true;
+-- Columnas criticas para el contrato de vista historica de 38 columnas.
+-- Estas columnas pueden faltar en bases de datos que solo recibieron la migracion v1.
+-- column public_listing_enabled ya existe desde la migracion v2 con DEFAULT false;
+-- esta migracion asegura que las columnas derivadas esten presentes.
+-- No se ejecuta UPDATE sobre public_listing_enabled: su valor inicial (false o NULL)
+-- permanece intacto, evitando republigar perfiles que fueron despublicados
+-- por update_profile_rut u otro mecanismo. La decision de publicar perfiles
+-- debe gestionarse despues de esta migracion a traves de actualizaciones
+-- administrativas sobre la columna public_listing_enabled.
 
--- Vista compartida pública con contrato histórico de 38 columnas.
--- Deriva pjud_verified y verified usando identity_verified, tal como la definición original.
--- Filtro de publicación: solo abogados con public_listing_enabled = true y no bloqueados.
+-- Vista compartida publica con contrato historico de 38 columnas.
+-- Deriva pjud_verified y verified usando identity_verified, tal como la definicion original.
+-- Filtro de publicacion: solo abogados con public_listing_enabled = true y no bloqueados.
 CREATE OR REPLACE VIEW public.public_profiles
 WITH (security_barrier = true) AS
 SELECT
