@@ -37,7 +37,8 @@ UPDATE public.profiles
 SET public_listing_enabled = true
 WHERE role = 'lawyer'
   AND COALESCE(blocked, false) = false
-  AND hourly_rate_clp > 0;
+  AND hourly_rate_clp > 0
+  AND public_listing_enabled IS DISTINCT FROM true;
 
 -- Vista compartida pública con contrato histórico de 38 columnas.
 -- Deriva pjud_verified y verified usando identity_verified, tal como la definición original.
