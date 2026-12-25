@@ -70,12 +70,12 @@ SELECT
   satisfaction_rate,
   languages,
   availability,
-  pjud_verified,
+  (pjud_registry_match AND identity_verified) AS pjud_verified,
   created_at,
   updated_at,
   rating,
   review_count,
-  verified,
+  (verified AND identity_verified) AS verified,
   is_founder,
   experience_years,
   case_count,
@@ -91,10 +91,10 @@ SELECT
   available_for_hire,
   bar_number,
   bar_association_number
-FROM public.profiles
-WHERE role = 'lawyer'
+FROM public.profiles AS p
+WHERE p.role = 'lawyer'
   AND public_listing_enabled = true
-  AND COALESCE(blocked, false) = false;
+  AND COALESCE(p.blocked, false) = false;
 
 GRANT SELECT ON TABLE public.public_profiles
 TO anon, authenticated;
