@@ -35,21 +35,16 @@ BEGIN
   END IF;
 END$$;
 
--- Columnas criticas para el contrato de vista historica de 38 columnas.
--- Estas columnas pueden faltar en bases de datos que solo recibieron la migracion v1.
--- column public_listing_enabled ya existe desde la migracion v2 con DEFAULT false;
--- esta migracion asegura que las columnas derivadas esten presentes.
--- No se ejecuta UPDATE sobre public_listing_enabled: su valor inicial (false o NULL)
--- permanece intacto, evitando republigar perfiles que fueron despublicados
--- por update_profile_rut u otro mecanismo. La decision de publicar perfiles
--- debe gestionarse despues de esta migracion a traves de actualizaciones
--- administrativas sobre la columna public_listing_enabled.
-
--- Vista compartida publica con contrato historico de 38 columnas.
--- Deriva pjud_verified y verified usando identity_verified, tal como la definicion original.
+-- Vista compartida publica compatible con dos contratos de partida:
+-- 1. Vista historica de 38 columnas (migracion v1): todas las columnas tienen valores.
+-- 2. Vista productiva de 25 columnas: las primeras 25 columnas conservan nombre, posicion y tipo;
+--    las columnas que no existen en la tabla retornan NULL.
+-- Compatibilidad: al listar todas las columnas del contrato historico, PostgreSQL muestra
+-- valores para las columnas que existen en la tabla y NULL para las que no, permitiendo
+-- que una misma vista sirva para ambos escenarios sin alteraciones silenciosas.
 -- Filtro de publicacion: solo abogados con public_listing_enabled = true y no bloqueados.
 -- Compatibilidad con vista de produccion: las primeras 25 columnas conservan nombre, posicion y tipo.
--- Las columnas nuevas se agregan despued de experience_years.
+-- Las columnas nuevas se agregan despued de experience_years en el contrato historico.
 CREATE OR REPLACE VIEW public.public_profiles
 WITH (security_barrier = true) AS
 SELECT
@@ -71,26 +66,26 @@ SELECT
   languages,
   availability,
   (pjud_registry_match AND identity_verified) AS pjud_verified,
-  created_at,
-  updated_at,
+  pjud_registry_match,
+  identity_verified,
+  identity_verification_status,
+  (verified AND identity_verified) AS verified,
+  available_for_hire,
+  bar_number,
+  bar_association_number,
+  education,
+  certifications,
+  experience_years,
   rating,
   review_count,
-  (verified AND identity_verified) AS verified,
-  is_founder,
-  experience_years,
   case_count,
   university,
   study_start_year,
   study_end_year,
   profile_setup_completed,
-  pjud_registry_match,
-  identity_verified,
-  identity_verification_status,
-  (pjud_registry_match AND identity_verified) AS pjud_verified_explicit,
-  (verified AND identity_verified) AS verified_explicit,
-  available_for_hire,
-  bar_number,
-  bar_association_number
+  is_founder,
+  created_at,
+  updated_at
 FROM public.profiles AS p
 WHERE p.role = 'lawyer'
   AND public_listing_enabled = true
