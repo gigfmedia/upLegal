@@ -118,6 +118,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState({}, '', '/');
 });
 
 describe('FASE 5.18A page_view con título final', () => {
@@ -210,8 +211,24 @@ describe('FASE 5.18A page_view con título final', () => {
     expect(pageViews()).toHaveLength(2);
     expect(payload(1)).toMatchObject({
       page_title: 'Final Committed Title',
-      page_path: '/plain?x=1',
+      page_path: '/plain',
     });
+  });
+
+  it('page_path y page_location eliminan query, fragmento y datos sensibles', () => {
+    const sensitiveUrl = '/plain?rut=12345678-9&email=test@example.com#token=secreto';
+    window.history.replaceState({}, '', sensitiveUrl);
+    render(<App initial={sensitiveUrl} />);
+    flushRaf();
+    expect(pageViews()).toHaveLength(1);
+    const p = payload(0);
+    expect(p).toMatchObject({ page_path: '/plain' });
+    expect(p.page_location).toBe(`${window.location.origin}/plain`);
+    const serialized = JSON.stringify(p);
+    expect(serialized).not.toContain('12345678-9');
+    expect(serialized).not.toContain('test@example.com');
+    expect(serialized).not.toContain('token=secreto');
+    expect(serialized).not.toContain('#');
   });
 
   it('títulos idénticos entre rutas: el fallback acotado envía una vez', () => {

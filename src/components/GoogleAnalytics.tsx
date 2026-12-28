@@ -25,6 +25,11 @@ declare global {
 // configura GA4. Al revocar, se niega storage y se detienen los page_view.
 const GA_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID || "G-ZJCG1RNJT6";
 
+function sanitizePagePath(rawPath?: string): string {
+  if (!rawPath) return "";
+  return rawPath.split("#")[0].split("?")[0];
+}
+
 function gtag(...args: unknown[]): void {
   if (typeof window !== "undefined" && typeof window.gtag === "function") {
     window.gtag(...args);
@@ -81,11 +86,15 @@ const GoogleAnalytics = () => {
     lastSentKeyRef.current = key;
     gtag("event", "page_view", {
       // page_path desde la navegación (destino determinista; window.location
-      // no cambia en routers en memoria).
-      page_path: key,
+      // no cambia en routers en memoria). Se eliminan query y fragmento para
+      // no enviar parámetros sensibles a GA4.
+      page_path: sanitizePagePath(key),
       page_title:
         title ?? (typeof document !== "undefined" ? document.title : undefined),
-      page_location: typeof window !== "undefined" ? window.location.href : undefined,
+      page_location:
+        typeof window !== "undefined"
+          ? sanitizePagePath(window.location.href)
+          : undefined,
     });
   };
 

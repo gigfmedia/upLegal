@@ -35,8 +35,15 @@ function getDeviceCategory(): 'mobile' | 'desktop' | 'tablet' {
   return 'desktop';
 }
 
+// page_path nunca debe exponer query string ni fragmento: solo pathname.
+// Esto evita enviar RUT, email, tokens u otros parámetros sensibles a PostHog/GA4.
+function sanitizePagePath(rawPath?: string): string {
+  if (!rawPath) return '';
+  return rawPath.split('#')[0].split('?')[0];
+}
+
 function getCommonProps(extra: Record<string, unknown> = {}) {
-  const path = typeof window !== 'undefined' ? window.location.pathname + window.location.search : '';
+  const path = typeof window !== 'undefined' ? sanitizePagePath(window.location.pathname) : '';
   return {
     page_path: path,
     device_category: getDeviceCategory(),
@@ -119,6 +126,11 @@ export function trackEvent(eventName: string, props: TrackProps = {}, opts: Trac
 
   const common = getCommonProps();
   const cleanProps = stripPII(props);
+  // Algunos callers pasan page_path con window.location.search; se sanea también aquí
+  // para que ningún query string ni fragmento llegue a las herramientas de analytics.
+  if (typeof cleanProps.page_path === 'string') {
+    cleanProps.page_path = sanitizePagePath(cleanProps.page_path);
+  }
   const finalProps = { ...common, ...cleanProps };
 
   // Idempotencia booking_paid

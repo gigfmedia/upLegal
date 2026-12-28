@@ -3,6 +3,11 @@ import { useLocation } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
 import { getStoredConsent, subscribeConsent } from '@/lib/cookieConsent';
 
+function sanitizePagePath(rawPath?: string): string {
+  if (!rawPath) return '';
+  return rawPath.split('#')[0].split('?')[0];
+}
+
 export function usePageTracking() {
   const location = useLocation();
   const trackedPaths = useRef<Set<string>>(new Set());
@@ -40,7 +45,7 @@ export function usePageTracking() {
         // Send to Supabase
         await supabase.from('page_views').insert([
           {
-            page_path: pagePath,
+            page_path: sanitizePagePath(location.pathname),
             page_title: pageTitle,
             user_id: user?.id || null,
             visitor_id: visitorId,
@@ -81,7 +86,7 @@ export function usePageTracking() {
       trackedPaths.current.add(path);
       void supabase.from('page_views').insert([
         {
-          page_path: path,
+          page_path: sanitizePagePath(window.location.pathname),
           page_title: typeof document !== 'undefined' ? document.title : '',
           user_id: null,
           visitor_id: null,
