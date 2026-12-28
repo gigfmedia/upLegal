@@ -164,7 +164,12 @@ BEGIN
       IF v_col_name = 'pjud_verified' THEN
         v_expr := '(COALESCE(p.pjud_registry_match, false) AND COALESCE(p.identity_verified, false))::boolean';
       ELSIF v_col_name = 'verified' THEN
-        v_expr := '(COALESCE(p.verified, false) AND COALESCE(p.identity_verified, false))::boolean';
+        IF 'verified' = ANY(v_profiles_cols)
+           AND 'identity_verified' = ANY(v_profiles_cols) THEN
+          v_expr := '(COALESCE(p.verified, false) AND COALESCE(p.identity_verified, false))::boolean';
+        ELSE
+          v_expr := 'false::boolean';
+        END IF;
       ELSIF v_col_name = ANY(v_profiles_cols) THEN
         SELECT format_type(a.atttypid, a.atttypmod)
           INTO v_col_type
