@@ -20,16 +20,35 @@ export function sanitizePostHogUrl(raw: unknown): unknown {
   }
 }
 
-export function sanitizePostHogEvent(result: CaptureResult | null): CaptureResult | null {
-  if (!result?.properties) return result;
-  const properties = { ...result.properties };
+function sanitizeUrlProperties<T extends Record<string, unknown>>(properties: T): T {
+  const sanitized: Record<string, unknown> = { ...properties };
   for (const key of URL_PROPERTY_KEYS) {
-    const value = properties[key];
+    const value = sanitized[key];
     if (typeof value === 'string') {
-      properties[key] = sanitizePostHogUrl(value) as string;
+      sanitized[key] = sanitizePostHogUrl(value);
     }
   }
-  return { ...result, properties };
+  return sanitized as T;
+}
+
+function sanitizeSetOnce<T>(value: T): T {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  return sanitizeUrlProperties(value as Record<string, unknown>) as T;
+}
+
+export function sanitizePostHogEvent(result: CaptureResult | null): CaptureResult | null {
+  if (!result) return result;
+  const properties = result.properties
+    ? sanitizeUrlProperties(result.properties)
+    : result.properties;
+  if (properties?.$set_once !== undefined) {
+    properties.$set_once = sanitizeSetOnce(properties.$set_once);
+  }
+  const sanitized: CaptureResult = { ...result, properties };
+  if (result.$set_once !== undefined) {
+    sanitized.$set_once = sanitizeSetOnce(result.$set_once);
+  }
+  return sanitized;
 }
 
 const posthogKey = import.meta.env.VITE_POSTHOG_KEY || 'phc_CSTbdRjVd5ffcXTJNXS8ZgNtfir4AA3TzU2CTrpvU73C';
