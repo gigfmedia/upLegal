@@ -1,5 +1,55 @@
-import type { PostHog } from 'posthog-js';
+import type { CaptureResult, PostHog } from 'posthog-js';
 import { getStoredConsent } from './cookieConsent';
+
+const URL_PROPERTY_KEYS = [
+  '$current_url',
+  '$referrer',
+  '$initial_current_url',
+  '$initial_referrer',
+  '$session_entry_url',
+  '$session_entry_referrer',
+] as const;
+
+export function sanitizePostHogUrl(raw: unknown): unknown {
+  if (typeof raw !== 'string' || !raw) return raw;
+  try {
+    const url = new URL(raw);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return raw.split('#')[0].split('?')[0];
+  }
+}
+
+function sanitizeUrlProperties<T extends Record<string, unknown>>(properties: T): T {
+  const sanitized: Record<string, unknown> = { ...properties };
+  for (const key of URL_PROPERTY_KEYS) {
+    const value = sanitized[key];
+    if (typeof value === 'string') {
+      sanitized[key] = sanitizePostHogUrl(value);
+    }
+  }
+  return sanitized as T;
+}
+
+function sanitizeSetOnce<T>(value: T): T {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  return sanitizeUrlProperties(value as Record<string, unknown>) as T;
+}
+
+export function sanitizePostHogEvent(result: CaptureResult | null): CaptureResult | null {
+  if (!result) return result;
+  const properties = result.properties
+    ? sanitizeUrlProperties(result.properties)
+    : result.properties;
+  if (properties?.$set_once !== undefined) {
+    properties.$set_once = sanitizeSetOnce(properties.$set_once);
+  }
+  const sanitized: CaptureResult = { ...result, properties };
+  if (result.$set_once !== undefined) {
+    sanitized.$set_once = sanitizeSetOnce(result.$set_once);
+  }
+  return sanitized;
+}
 
 const posthogKey = import.meta.env.VITE_POSTHOG_KEY || 'phc_CSTbdRjVd5ffcXTJNXS8ZgNtfir4AA3TzU2CTrpvU73C';
 const posthogHost = import.meta.env.VITE_POSTHOG_HOST || 'https://us.i.posthog.com';
@@ -32,6 +82,7 @@ export const loadPostHog = (): Promise<PostHog> => {
         api_host: posthogHost,
         defaults: '2026-01-30',
         person_profiles: 'identified_only',
+        before_send: sanitizePostHogEvent,
       });
       posthogInstance = posthog;
       const queued = pendingCalls.splice(0, pendingCalls.length);

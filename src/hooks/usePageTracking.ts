@@ -3,6 +3,21 @@ import { useLocation } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
 import { getStoredConsent, subscribeConsent } from '@/lib/cookieConsent';
 
+function sanitizePagePath(rawPath?: string): string {
+  if (!rawPath) return '';
+  return rawPath.split('#')[0].split('?')[0];
+}
+
+function sanitizeReferrer(rawReferrer?: string): string | null {
+  if (!rawReferrer) return null;
+  try {
+    const url = new URL(rawReferrer);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
 export function usePageTracking() {
   const location = useLocation();
   const trackedPaths = useRef<Set<string>>(new Set());
@@ -35,12 +50,12 @@ export function usePageTracking() {
         // Get page information
         const pageTitle = document.title;
         const userAgent = navigator.userAgent;
-        const referrer = document.referrer || null;
+        const referrer = sanitizeReferrer(document.referrer);
 
         // Send to Supabase
         await supabase.from('page_views').insert([
           {
-            page_path: pagePath,
+            page_path: sanitizePagePath(location.pathname),
             page_title: pageTitle,
             user_id: user?.id || null,
             visitor_id: visitorId,
@@ -81,12 +96,12 @@ export function usePageTracking() {
       trackedPaths.current.add(path);
       void supabase.from('page_views').insert([
         {
-          page_path: path,
+          page_path: sanitizePagePath(window.location.pathname),
           page_title: typeof document !== 'undefined' ? document.title : '',
           user_id: null,
           visitor_id: null,
           user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
-          referrer: typeof document !== 'undefined' ? document.referrer || null : null,
+          referrer: typeof document !== 'undefined' ? sanitizeReferrer(document.referrer) : null,
         },
       ]).then(
         () => undefined,

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, waitFor, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -73,6 +73,11 @@ describe('RelatedLawyers shown attribution', () => {
     gtagMock.mockClear();
     (window as any).gtag = gtagMock;
     try { sessionStorage.clear(); } catch {}
+    window.history.replaceState({}, '', '/');
+  });
+
+  afterEach(() => {
+    try { window.history.replaceState({}, '', '/'); } catch {}
   });
 
   it('A. render emits shown once to GA4 and PostHog (aggregate + per-card)', async () => {
@@ -179,5 +184,43 @@ describe('RelatedLawyers shown attribution', () => {
       'select_lawyer',
       expect.objectContaining({ lawyer_id: 'U1' })
     );
+  });
+
+  it('G. page_path no expone query string ni fragmento sensible', async () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/blog/art-1?rut=12345678-9&email=test@example.com#fragmento-sensible'
+    );
+    renderRelatedLawyers();
+
+    await waitFor(() => {
+      expect(trackEventMock).toHaveBeenCalledWith(
+        'related_lawyers_shown',
+        expect.objectContaining({ article_slug: 'art-1' })
+      );
+    });
+
+    const gtagShownCalls = gtagMock.mock.calls.filter((c) => c[1] === 'related_lawyers_shown');
+    expect(gtagShownCalls).toHaveLength(3);
+    for (const call of gtagShownCalls) {
+      const payload = call[2] as Record<string, unknown>;
+      expect(payload.page_path).toBe('/blog/art-1');
+      const serialized = JSON.stringify(payload);
+      expect(serialized).not.toContain('12345678-9');
+      expect(serialized).not.toContain('test@example.com');
+      expect(serialized).not.toContain('fragmento-sensible');
+    }
+
+    const trackShownCalls = trackEventMock.mock.calls.filter((c) => c[0] === 'related_lawyers_shown');
+    expect(trackShownCalls).toHaveLength(3);
+    for (const call of trackShownCalls) {
+      const payload = call[1] as Record<string, unknown>;
+      expect(payload.page_path).toBe('/blog/art-1');
+      const serialized = JSON.stringify(payload);
+      expect(serialized).not.toContain('rut=');
+      expect(serialized).not.toContain('email=');
+      expect(serialized).not.toContain('fragmento-sensible');
+    }
   });
 });

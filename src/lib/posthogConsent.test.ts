@@ -23,7 +23,7 @@ vi.mock('posthog-js', () => ({
   },
 }));
 
-import { posthog, resetPostHogForTests } from './posthogLoader';
+import { posthog, resetPostHogForTests, sanitizePostHogEvent } from './posthogLoader';
 import { ensurePostHog } from './consentTrackers';
 import { CONSENT_STORAGE_KEY } from './cookieConsent';
 
@@ -106,5 +106,161 @@ describe('PostHog pre-consent: sin replay', () => {
       'revoked_event',
       expect.anything(),
     );
+  });
+});
+
+describe('PostHog URL sanitization before_send', () => {
+  it('registra el hook before_send al inicializar', async () => {
+    seedConsent(true);
+    await ensurePostHog();
+    const config = mocks.init.mock.calls[0][1] as { before_send?: unknown };
+    expect(typeof config.before_send).toBe('function');
+  });
+
+  it('elimina query y fragmento de props URL automáticas y conserva atribución explícita', () => {
+    const sanitized = sanitizePostHogEvent({
+      uuid: 'event-1',
+      event: '$pageview',
+      properties: {
+        $current_url: 'https://legalup.cl/abogado?rut=12345678-9&email=test@example.com#fragmento-sensible',
+        $referrer: 'https://legalup.cl/mensajes?email=test@example.com#token=secreto',
+        $initial_current_url: 'https://legalup.cl/abogado?rut=12345678-9#inicial',
+        $initial_referrer: 'https://legalup.cl/mensajes?token=secreto',
+        $session_entry_url: 'https://legalup.cl/abogado?utm_source=google#entrada',
+        $session_entry_referrer: 'https://legalup.cl/mensajes?email=test@example.com',
+        $pathname: '/abogado',
+        utm_source: 'google',
+        utm_campaign: 'arriendo',
+      },
+    });
+
+    expect(sanitized?.properties).toEqual({
+      $current_url: 'https://legalup.cl/abogado',
+      $referrer: 'https://legalup.cl/mensajes',
+      $initial_current_url: 'https://legalup.cl/abogado',
+      $initial_referrer: 'https://legalup.cl/mensajes',
+      $session_entry_url: 'https://legalup.cl/abogado',
+      $session_entry_referrer: 'https://legalup.cl/mensajes',
+      $pathname: '/abogado',
+      utm_source: 'google',
+      utm_campaign: 'arriendo',
+    });
+    expect(JSON.stringify(sanitized)).not.toContain('12345678-9');
+    expect(JSON.stringify(sanitized)).not.toContain('test@example.com');
+    expect(JSON.stringify(sanitized)).not.toContain('fragmento-sensible');
+    expect(JSON.stringify(sanitized)).not.toContain('token=secreto');
+  });
+
+  it('sanea URLs relativas o inválidas sin lanzar y respeta eventos nulos', () => {
+    expect(sanitizePostHogEvent(null)).toBeNull();
+    expect(
+      sanitizePostHogEvent({
+        uuid: 'event-2',
+        event: '$current_url',
+        properties: {
+          $current_url: '/abogado?rut=123#token',
+          $referrer: '',
+        },
+      })?.properties,
+    ).toEqual({
+      $current_url: '/abogado',
+      $referrer: '',
+    });
+  });
+
+  it('sanea las propiedades URL de $set_once de nivel superior y conserva las demás propiedades', () => {
+    const sanitized = sanitizePostHogEvent({
+      uuid: 'event-3',
+      event: '$identify',
+      properties: {
+        $current_url: 'https://legalup.cl/abogado?rut=11111111-1#fragmento',
+      },
+      $set_once: {
+        $initial_current_url: 'https://legalup.cl/abogado?rut=12345678-9&email=test@example.com#inicial',
+        $initial_referrer: 'https://www.google.com/search?q=rut+12345678-9#resultado',
+        $session_entry_url: 'https://legalup.cl/mensajes?token=secreto&email=test@example.com#entrada',
+        $session_entry_referrer: '/mensajes?email=test@example.com#fragmento',
+        plan: 'pro',
+        user_role: 'lawyer',
+        $initial_referring_domain: 'www.google.com',
+      },
+    });
+
+    expect(sanitized?.$set_once).toEqual({
+      $initial_current_url: 'https://legalup.cl/abogado',
+      $initial_referrer: 'https://www.google.com/search',
+      $session_entry_url: 'https://legalup.cl/mensajes',
+      $session_entry_referrer: '/mensajes',
+      plan: 'pro',
+      user_role: 'lawyer',
+      $initial_referring_domain: 'www.google.com',
+    });
+    expect(sanitized?.properties.$current_url).toBe('https://legalup.cl/abogado');
+    const serialized = JSON.stringify(sanitized);
+    expect(serialized).not.toContain('12345678-9');
+    expect(serialized).not.toContain('11111111-1');
+    expect(serialized).not.toContain('test@example.com');
+    expect(serialized).not.toContain('token=secreto');
+    expect(serialized).not.toContain('q=rut');
+    expect(serialized).not.toContain('#inicial');
+    expect(serialized).not.toContain('#resultado');
+    expect(serialized).not.toContain('#entrada');
+  });
+
+  it('sanea $set_once anidado en properties y no altera propiedades no URL', () => {
+    const sanitized = sanitizePostHogEvent({
+      uuid: 'event-4',
+      event: '$set',
+      properties: {
+        distinct_id: 'user-123',
+        $set_once: {
+          $initial_current_url: 'https://legalup.cl/perfil?token=abc#fragmento',
+          $session_entry_referrer: 'https://legalup.cl/casos?rut=99.999.999-9#token',
+          initial_plan: 'pro',
+        },
+      },
+    });
+
+    expect(sanitized?.properties).toEqual({
+      distinct_id: 'user-123',
+      $set_once: {
+        $initial_current_url: 'https://legalup.cl/perfil',
+        $session_entry_referrer: 'https://legalup.cl/casos',
+        initial_plan: 'pro',
+      },
+    });
+    const serialized = JSON.stringify(sanitized);
+    expect(serialized).not.toContain('99.999.999-9');
+    expect(serialized).not.toContain('token=abc');
+    expect(serialized).not.toContain('#fragmento');
+  });
+
+  it('preserva valores legítimos no URL de $set_once y no muta el evento original', () => {
+    const original = {
+      uuid: 'event-5',
+      event: '$identify',
+      properties: {
+        plan: 'pro',
+      },
+      $set_once: {
+        plan: 'pro',
+        active: true,
+        seats: 3,
+        nullable: null,
+        $initial_current_url: 'https://legalup.cl/perfil?token=abc#fragmento',
+      },
+    };
+
+    const sanitized = sanitizePostHogEvent(original);
+
+    expect(sanitized?.$set_once).toEqual({
+      plan: 'pro',
+      active: true,
+      seats: 3,
+      nullable: null,
+      $initial_current_url: 'https://legalup.cl/perfil',
+    });
+    expect(original.$set_once.$initial_current_url).toBe('https://legalup.cl/perfil?token=abc#fragmento');
+    expect(sanitized?.properties.plan).toBe('pro');
   });
 });
