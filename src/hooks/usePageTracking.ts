@@ -8,6 +8,16 @@ function sanitizePagePath(rawPath?: string): string {
   return rawPath.split('#')[0].split('?')[0];
 }
 
+function sanitizeReferrer(rawReferrer?: string): string | null {
+  if (!rawReferrer) return null;
+  try {
+    const url = new URL(rawReferrer);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
 export function usePageTracking() {
   const location = useLocation();
   const trackedPaths = useRef<Set<string>>(new Set());
@@ -40,7 +50,7 @@ export function usePageTracking() {
         // Get page information
         const pageTitle = document.title;
         const userAgent = navigator.userAgent;
-        const referrer = document.referrer || null;
+        const referrer = sanitizeReferrer(document.referrer);
 
         // Send to Supabase
         await supabase.from('page_views').insert([
@@ -91,7 +101,7 @@ export function usePageTracking() {
           user_id: null,
           visitor_id: null,
           user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
-          referrer: typeof document !== 'undefined' ? document.referrer || null : null,
+          referrer: typeof document !== 'undefined' ? sanitizeReferrer(document.referrer) : null,
         },
       ]).then(
         () => undefined,

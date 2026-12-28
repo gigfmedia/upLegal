@@ -23,7 +23,7 @@ vi.mock('posthog-js', () => ({
   },
 }));
 
-import { posthog, resetPostHogForTests } from './posthogLoader';
+import { posthog, resetPostHogForTests, sanitizePostHogEvent } from './posthogLoader';
 import { ensurePostHog } from './consentTrackers';
 import { CONSENT_STORAGE_KEY } from './cookieConsent';
 
@@ -106,5 +106,65 @@ describe('PostHog pre-consent: sin replay', () => {
       'revoked_event',
       expect.anything(),
     );
+  });
+});
+
+describe('PostHog URL sanitization before_send', () => {
+  it('registra el hook before_send al inicializar', async () => {
+    seedConsent(true);
+    await ensurePostHog();
+    const config = mocks.init.mock.calls[0][1] as { before_send?: unknown };
+    expect(typeof config.before_send).toBe('function');
+  });
+
+  it('elimina query y fragmento de props URL automáticas y conserva atribución explícita', () => {
+    const sanitized = sanitizePostHogEvent({
+      uuid: 'event-1',
+      event: '$pageview',
+      properties: {
+        $current_url: 'https://legalup.cl/abogado?rut=12345678-9&email=test@example.com#fragmento-sensible',
+        $referrer: 'https://legalup.cl/mensajes?email=test@example.com#token=secreto',
+        $initial_current_url: 'https://legalup.cl/abogado?rut=12345678-9#inicial',
+        $initial_referrer: 'https://legalup.cl/mensajes?token=secreto',
+        $session_entry_url: 'https://legalup.cl/abogado?utm_source=google#entrada',
+        $session_entry_referrer: 'https://legalup.cl/mensajes?email=test@example.com',
+        $pathname: '/abogado',
+        utm_source: 'google',
+        utm_campaign: 'arriendo',
+      },
+    });
+
+    expect(sanitized?.properties).toEqual({
+      $current_url: 'https://legalup.cl/abogado',
+      $referrer: 'https://legalup.cl/mensajes',
+      $initial_current_url: 'https://legalup.cl/abogado',
+      $initial_referrer: 'https://legalup.cl/mensajes',
+      $session_entry_url: 'https://legalup.cl/abogado',
+      $session_entry_referrer: 'https://legalup.cl/mensajes',
+      $pathname: '/abogado',
+      utm_source: 'google',
+      utm_campaign: 'arriendo',
+    });
+    expect(JSON.stringify(sanitized)).not.toContain('12345678-9');
+    expect(JSON.stringify(sanitized)).not.toContain('test@example.com');
+    expect(JSON.stringify(sanitized)).not.toContain('fragmento-sensible');
+    expect(JSON.stringify(sanitized)).not.toContain('token=secreto');
+  });
+
+  it('sanea URLs relativas o inválidas sin lanzar y respeta eventos nulos', () => {
+    expect(sanitizePostHogEvent(null)).toBeNull();
+    expect(
+      sanitizePostHogEvent({
+        uuid: 'event-2',
+        event: '$current_url',
+        properties: {
+          $current_url: '/abogado?rut=123#token',
+          $referrer: '',
+        },
+      })?.properties,
+    ).toEqual({
+      $current_url: '/abogado',
+      $referrer: '',
+    });
   });
 });
