@@ -58,20 +58,15 @@ DECLARE
   c_production_25 CONSTANT text[] := ARRAY[
     'id','user_id','role','first_name','last_name','display_name','avatar_url','bio',
     'location','website','specialties','hourly_rate_clp','contact_fee_clp','response_time',
-    'satisfaction_rate','languages','availability','pjud_verified','created_at','updated_at',
-    'rating','review_count','verified','is_founder','experience_years'
+    'satisfaction_rate','languages','availability'
   ];
   c_historical_38 CONSTANT text[] := ARRAY[
     'id','user_id','role','first_name','last_name','display_name','avatar_url','bio',
     'location','website','specialties','hourly_rate_clp','contact_fee_clp','response_time',
     'satisfaction_rate','languages','availability','pjud_verified','pjud_registry_match',
-    'identity_verified','identity_verification_status','verified','available_for_hire',
-    'bar_number','bar_association_number','education','certifications','experience_years',
-    'rating','review_count','case_count','university','study_start_year','study_end_year',
-    'profile_setup_completed','is_founder','created_at','updated_at'
+    'identity_verified','identity_verification_status','verified'
   ];
   c_append text[] := ARRAY[
-    'pjud_registry_match','identity_verified','identity_verification_status',
     'available_for_hire','bar_number','bar_association_number','education',
     'certifications','case_count','university','study_start_year','study_end_year',
     'profile_setup_completed'
@@ -134,6 +129,19 @@ BEGIN
         AND NOT a.attisdropped
       ORDER BY a.attnum
     LOOP
+      -- Columnas que no deben aparecer en la vista publica por contener datos
+      -- sensibles o administrativos: is_founder, datos de identidad, estados
+      -- de verificacion, certificaciones, datos educativos, conteos de casos,
+      -- y campos administrativos que no son del interes público.
+      IF v_col.name IN ('is_founder','identity_verified','identity_verification_status',
+                         'verified','pjud_verified','pjud_registry_match',
+                         'university','study_start_year','study_end_year',
+                         'profile_setup_completed','case_count',
+                         'certifications','bar_number','bar_association_number',
+                         'available_for_hire') THEN
+        CONTINUE;
+      END IF;
+
       IF v_col.name = 'pjud_verified' THEN
         IF 'pjud_registry_match' = ANY(v_profiles_cols)
            AND 'identity_verified' = ANY(v_profiles_cols) THEN
@@ -161,6 +169,15 @@ BEGIN
   ELSE
     v_scenario := 'sin_vista_previa_38';
     FOREACH v_col_name IN ARRAY c_historical_38 LOOP
+      IF v_col_name IN ('is_founder','identity_verified','identity_verification_status',
+                         'verified','pjud_verified','pjud_registry_match',
+                         'university','study_start_year','study_end_year',
+                         'profile_setup_completed','case_count',
+                         'certifications','bar_number','bar_association_number',
+                         'available_for_hire') THEN
+        CONTINUE;
+      END IF;
+
       IF v_col_name = 'pjud_verified' THEN
         v_expr := '(COALESCE(p.pjud_registry_match, false) AND COALESCE(p.identity_verified, false))::boolean';
       ELSIF v_col_name = 'verified' THEN
@@ -229,8 +246,16 @@ BEGIN
     END LOOP;
   END IF;
 
-  -- Columnas adicionales solo al final del contrato existente.
+-- Columnas adicionales solo al final del contrato existente.
   FOREACH v_col_name IN ARRAY c_append LOOP
+    IF v_col_name IN ('is_founder','identity_verified','identity_verification_status',
+                       'verified','pjud_verified','pjud_registry_match',
+                       'university','study_start_year','study_end_year',
+                       'profile_setup_completed','case_count',
+                       'certifications','bar_number','bar_association_number',
+                       'available_for_hire') THEN
+      CONTINUE;
+    END IF;
     IF NOT (v_col_name = ANY(v_existing_names)) THEN
       IF v_col_name = ANY(v_profiles_cols) THEN
         SELECT format_type(a.atttypid, a.atttypmod)
@@ -275,7 +300,36 @@ BEGIN
 
   EXECUTE v_sql;
 
-  RAISE NOTICE 'public_profiles: escenario %, % columnas resultantes', v_scenario, array_length(v_existing_names, 1);
+  -- Validar que el contrato de la vista sea consistente en todos los escenarios.
+  -- Se esperan exactamente 17 columnas públicas para la ficha del abogado.
+  -- Este bloque verifica que information_schema.columns coincida con el contrato
+  -- esperado y falla explícitamente si hay desviaciones.
+  DECLARE
+    v_col_count integer;
+    v_expected_cols constant text[] := ARRAY['id','user_id','role','first_name','last_name','display_name','avatar_url','bio','location','website','specialties','hourly_rate_clp','contact_fee_clp','response_time','satisfaction_rate','languages','availability'];
+    v_col_names text[];
+  BEGIN
+    SELECT array_agg(a.column_name ORDER ORDINALITY)
+    INTO v_col_names
+    FROM information_schema.columns a
+    WHERE a.table_name = 'public_profiles'
+    ORDER BY a.ordinal_position;
+
+    IF array_length(v_col_names, 1) != 17 THEN
+      RAISE EXCEPTION 'PUBLIC_PROFILES_CONTRACT_INVALID: se esperan 17 columnas publicas, pero se encontraron %.', array_length(v_col_names, 1)
+        USING ERRCODE = '42P02';
+    END IF;
+
+    IF v_col_names != v_expected_cols THEN
+      RAISE EXCEPTION 'PUBLIC_PROFILES_CONTRACT_MISMATCH: el contrato de la vista no coincide con el esperado.
+      Columnas reales: %.
+      Columnas esperadas: %.',
+        array_to_string(v_col_names, ','),
+        array_to_string(v_expected_cols, ',')
+        USING ERRCODE = '42P02';
+    END IF;
+
+    RAISE NOTICE 'public_profiles: escenario %, % columnas validadas correctamente', v_scenario, array_length(v_col_names, 1);
 END$$;
 
 GRANT SELECT ON TABLE public.public_profiles

@@ -166,19 +166,14 @@ SET pjud_registry_match = true
 WHERE pjud_verified = true
   AND pjud_registry_match = false;
 
--- Transicion legacy: los perfiles que ya estaban listados por los flags
--- historicos conservan visibilidad publica, sin convertir el match PJUD en
--- identidad acreditada. Los perfiles nuevos quedan ocultos hasta que el
--- servidor registre un match PJUD (public_listing_enabled = true).
-UPDATE public.profiles
-SET public_listing_enabled = true
-WHERE role = 'lawyer'
-  AND (
-    COALESCE(verified, false)
-    OR COALESCE(pjud_verified, false)
-    OR COALESCE(pjud_registry_match, false)
-    OR COALESCE(identity_verified, false)
-  );
+-- Transicion legacy: los perfiles que ya tenían public_listing_enabled = true
+-- conservan su estado actual. No se deduce consentimiento de flags legacy
+-- (verified, pjud_verified, pjud_registry_match, identidad, actividad).
+-- El default para nuevos perfiles es false; solo se publica cuando el
+-- sistema registre una evidencia persistente y explicitamente de consentimiento.
+-- Perfiles bloqueados o incompletos nunca se publican automaticamente.
+-- UPDATE removido: antiguamente podia inferir visibilidad publica de flags
+-- sin consentimiento explícito.
 
 -- 4. Trigger de integridad: el navegador nunca escribe estados de verificacion.
 -- En expand, service_role conserva compatibilidad con escrituras legacy.
@@ -707,5 +702,38 @@ REVOKE ALL ON FUNCTION public.submit_review_with_token(text, integer, text)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_review_with_token(text, integer, text)
   TO anon, authenticated;
+
+--
+-- C. Políticas de RLS para review_tokens y reviews.
+-- Objetivo: impedir lectura/escritura directa por anon/authenticated.
+-- El flujo controlado es submit_review_with_token (ejecutado por el cliente)
+-- que valida token, vigencia, consumo previo, cita y abogado.
+-- service_role tiene acceso total para operaciones administrativas.
+--
+
+-- Evitar que anon/authenticated lean tokens directamente.
+DROP POLICY IF EXISTS "anon_read_review_tokens" ON public.review_tokens;
+CREATE POLICY "anon_read_review_tokens" ON public.review_tokens
+  FOR SELECT TO anon, authenticated USING (false);
+
+-- Evitar que anon/authenticated modifiquen tokens (uso interno por submit_review_with_token).
+DROP POLICY IF EXISTS "anon_update_review_tokens" ON public.review_tokens;
+CREATE POLICY "anon_update_review_tokens" ON public.review_tokens
+  FOR UPDATE TO anon, authenticated USING (false);
+
+-- Evitar inserción directa de reseñas aprobadas por anon/authenticated.
+DROP POLICY IF EXISTS "anon_insert_reviews_approved" ON public.reviews;
+CREATE POLICY "anon_insert_reviews_approved" ON public.reviews
+  FOR INSERT TO anon, authenticated
+  WITH CHECK (false);
+
+-- service_role tiene acceso completo a review_tokens y reviews para operación administrativa.
+DROP POLICY IF EXISTS "service_role_full_review_tokens" ON public.review_tokens;
+CREATE POLICY "service_role_full_review_tokens" ON public.review_tokens
+  TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_full_reviews" ON public.reviews;
+CREATE POLICY "service_role_full_reviews" ON public.reviews
+  TO service_role USING (true) WITH CHECK (true);
 
 COMMIT;

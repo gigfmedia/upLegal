@@ -58,9 +58,9 @@ CREATE POLICY "allow update own profile"
 
   TO authenticated
 
-  USING (auth.uid() = id)
+  USING (auth.uid() = user_id)
 
-  WITH CHECK (auth.uid() = id);
+  WITH CHECK (auth.uid() = user_id);
 
 
 
@@ -110,7 +110,7 @@ DECLARE
           'response_time','satisfaction_rate',
           'certifications','bar_association_number',
           'bar_number','education','university',
-          'profile_setup_completed','is_founder'];
+          'profile_setup_completed'];
   v_key text;
   v_value jsonb;
 BEGIN
@@ -141,109 +141,109 @@ BEGIN
   -- Campo 1: display_name (text)
   IF 'display_name' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'display_name' IS NOT NULL THEN
-      UPDATE public.profiles SET display_name = p_fields->'display_name'::text WHERE id = v_user;
+      UPDATE public.profiles SET display_name = p_fields->'display_name'::text WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 2: bio (text)
   IF 'bio' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'bio' IS NOT NULL THEN
-      UPDATE public.profiles SET bio = p_fields->'bio'::text WHERE id = v_user;
+      UPDATE public.profiles SET bio = p_fields->'bio'::text WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 3: phone (text)
   IF 'phone' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'phone' IS NOT NULL THEN
-      UPDATE public.profiles SET phone = p_fields->'phone'::text WHERE id = v_user;
+      UPDATE public.profiles SET phone = p_fields->'phone'::text WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 4: location (text)
   IF 'location' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'location' IS NOT NULL THEN
-      UPDATE public.profiles SET location = p_fields->'location'::text WHERE id = v_user;
+      UPDATE public.profiles SET location = p_fields->'location'::text WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 5: website (text)
   IF 'website' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'website' IS NOT NULL THEN
-      UPDATE public.profiles SET website = p_fields->'website'::text WHERE id = v_user;
+      UPDATE public.profiles SET website = p_fields->'website'::text WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 6: specialties (text o text[])
   IF 'specialties' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'specialties' IS NOT NULL THEN
-      UPDATE public.profiles SET specialties = p_fields->'specialties' WHERE id = v_user;
+      UPDATE public.profiles SET specialties = p_fields->'specialties' WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 7: experience_years (numeric)
   IF 'experience_years' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'experience_years' IS NOT NULL THEN
-      UPDATE public.profiles SET experience_years = p_fields->'experience_years'::numeric WHERE id = v_user;
+      UPDATE public.profiles SET experience_years = p_fields->'experience_years'::numeric WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 8: hourly_rate_clp (numeric)
   IF 'hourly_rate_clp' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'hourly_rate_clp' IS NOT NULL THEN
-      UPDATE public.profiles SET hourly_rate_clp = p_fields->'hourly_rate_clp'::numeric WHERE id = v_user;
+      UPDATE public.profiles SET hourly_rate_clp = p_fields->'hourly_rate_clp'::numeric WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 9: contact_fee_clp (numeric)
   IF 'contact_fee_clp' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'contact_fee_clp' IS NOT NULL THEN
-      UPDATE public.profiles SET contact_fee_clp = p_fields->'contact_fee_clp'::numeric WHERE id = v_user;
+      UPDATE public.profiles SET contact_fee_clp = p_fields->'contact_fee_clp'::numeric WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 10: response_time (text)
   IF 'response_time' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'response_time' IS NOT NULL THEN
-      UPDATE public.profiles SET response_time = p_fields->'response_time'::text WHERE id = v_user;
+      UPDATE public.profiles SET response_time = p_fields->'response_time'::text WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 11: satisfaction_rate (numeric)
   IF 'satisfaction_rate' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'satisfaction_rate' IS NOT NULL THEN
-      UPDATE public.profiles SET satisfaction_rate = p_fields->'satisfaction_rate'::numeric WHERE id = v_user;
+      UPDATE public.profiles SET satisfaction_rate = p_fields->'satisfaction_rate'::numeric WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 12: certifications (text o jsonb)
   IF 'certifications' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'certifications' IS NOT NULL THEN
-      UPDATE public.profiles SET certifications = p_fields->'certifications' WHERE id = v_user;
+      UPDATE public.profiles SET certifications = p_fields->'certifications' WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 13: bar_association_number (text)
   IF 'bar_association_number' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'bar_association_number' IS NOT NULL THEN
-      UPDATE public.profiles SET bar_association_number = p_fields->'bar_association_number'::text WHERE id = v_user;
+      UPDATE public.profiles SET bar_association_number = p_fields->'bar_association_number'::text WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 14: bar_number (text)
   IF 'bar_number' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'bar_number' IS NOT NULL THEN
-      UPDATE public.profiles SET bar_number = p_fields->'bar_number'::text WHERE id = v_user;
+      UPDATE public.profiles SET bar_number = p_fields->'bar_number'::text WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 15: education (text o jsonb)
   IF 'education' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'education' IS NOT NULL THEN
-      UPDATE public.profiles SET education = p_fields->'education' WHERE id = v_user;
+      UPDATE public.profiles SET education = p_fields->'education' WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 16: university (text)
   IF 'university' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'university' IS NOT NULL THEN
-      UPDATE public.profiles SET university = p_fields->'university'::text WHERE id = v_user;
+      UPDATE public.profiles SET university = p_fields->'university'::text WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 17: profile_setup_completed (boolean)
   IF 'profile_setup_completed' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'profile_setup_completed' IS NOT NULL THEN
-      UPDATE public.profiles SET profile_setup_completed = p_fields->'profile_setup_completed'::boolean WHERE id = v_user;
+      UPDATE public.profiles SET profile_setup_completed = p_fields->'profile_setup_completed'::boolean WHERE user_id = v_user;
     END IF;
   END IF;
   -- Campo 18: is_founder (boolean)
   IF 'is_founder' = ANY(SELECT key FROM jsonb_each(p_fields) AS j(key, value)) THEN
     IF p_fields->'is_founder' IS NOT NULL THEN
-      UPDATE public.profiles SET is_founder = p_fields->'is_founder'::boolean WHERE id = v_user;
+      UPDATE public.profiles SET is_founder = p_fields->'is_founder'::boolean WHERE user_id = v_user;
     END IF;
   END IF;
 
@@ -292,24 +292,24 @@ BEGIN
 
     'data', jsonb_build_object(
 
-      'display_name', (SELECT display_name FROM public.profiles WHERE id = v_user),
+      'display_name', (SELECT display_name FROM public.profiles WHERE user_id = v_user),
 
-      'bio',        (SELECT bio FROM public.profiles WHERE id = v_user),
+      'bio',        (SELECT bio FROM public.profiles WHERE user_id = v_user),
 
-      'phone',      (SELECT phone FROM public.profiles WHERE id = v_user),
+      'phone',      (SELECT phone FROM public.profiles WHERE user_id = v_user),
 
-      'location',   (SELECT location FROM public.profiles WHERE id = v_user),
+      'location',   (SELECT location FROM public.profiles WHERE user_id = v_user),
 
-      'website',    (SELECT website FROM public.profiles WHERE id = v_user),
+      'website',    (SELECT website FROM public.profiles WHERE user_id = v_user),
 
-      'specialties',(SELECT specialties FROM public.profiles WHERE id = v_user),
-      'education',  (SELECT education FROM public.profiles WHERE id = v_user),
-      'university', (SELECT university FROM public.profiles WHERE id = v_user),
-      'study_start_year', (SELECT study_start_year FROM public.profiles WHERE id = v_user),
-      'study_end_year',   (SELECT study_end_year FROM public.profiles WHERE id = v_user),
-      'identity_verified', (SELECT identity_verified FROM public.profiles WHERE id = v_user),
-      'identity_verification_status', (SELECT identity_verification_status FROM public.profiles WHERE id = v_user),
-      'pjud_registry_match', (SELECT pjud_registry_match FROM public.profiles WHERE id = v_user)
+      'specialties',(SELECT specialties FROM public.profiles WHERE user_id = v_user),
+      'education',  (SELECT education FROM public.profiles WHERE user_id = v_user),
+      'university', (SELECT university FROM public.profiles WHERE user_id = v_user),
+      'study_start_year', (SELECT study_start_year FROM public.profiles WHERE user_id = v_user),
+      'study_end_year',   (SELECT study_end_year FROM public.profiles WHERE user_id = v_user),
+      'identity_verified', (SELECT identity_verified FROM public.profiles WHERE user_id = v_user),
+      'identity_verification_status', (SELECT identity_verification_status FROM public.profiles WHERE user_id = v_user),
+      'pjud_registry_match', (SELECT pjud_registry_match FROM public.profiles WHERE user_id = v_user)
 
     )
 
@@ -368,9 +368,17 @@ COMMENT ON FUNCTION public.get_my_private_profile() IS
   'RPC que devuelve solo los campos privados necesarios para el perfil del usuario autenticado.';
 
 
+-- 11. Garantía de unicidad por usuario.
+-- Cada usuario autenticado debe tener como máximo un perfil.
+-- Este índice único asegura que auth.uid() = user_id sea efectivo a nivel de base de datos.
+-- Si existieran duplicados, la migración fallaría y el administrador tendría
+-- que reconciliar los perfiles antes de aplicarla.
+CREATE UNIQUE INDEX IF NOT EXISTS profiles_user_id_key
+  ON public.profiles (user_id);
 
 --
-
 -- Fin de la migración de baseline de privacidad
+
+--
 
 --
