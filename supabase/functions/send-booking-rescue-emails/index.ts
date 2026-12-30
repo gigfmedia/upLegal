@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.7.1';
 import { Resend } from 'https://esm.sh/resend@2.0.0';
+import { authorizeCron } from '../_shared/cronAuth.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -42,10 +43,10 @@ serve(async (req) => {
     return jsonResponse({ error: 'Method not allowed' }, 405);
   }
 
-  try {
-    validateSecret(req);
-  } catch (error) {
-    return jsonResponse({ error: 'Unauthorized' }, 401);
+  const auth = await authorizeCron(req, 'BOOKING_RESCUE_CRON_SECRET');
+  if (!auth.ok) {
+    console.error(`[send-booking-rescue-emails] auth code=${auth.code}`);
+    return jsonResponse({ error: auth.publicError }, auth.status);
   }
 
   try {
@@ -278,14 +279,6 @@ function buildEmail(params: {
       ${footer}
     `),
   };
-}
-
-function validateSecret(req: Request) {
-  const secret = Deno.env.get('BOOKING_RESCUE_CRON_SECRET');
-  if (!secret) return;
-  if (req.headers.get('x-cron-secret') !== secret) {
-    throw new Error('Unauthorized');
-  }
 }
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {

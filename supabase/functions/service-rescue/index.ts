@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.7.1';
 import { Resend } from 'https://esm.sh/resend@2.0.0';
+import { authorizeCron, isDryRunRequest } from '../_shared/cronAuth.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -41,10 +42,14 @@ serve(async (req) => {
     return jsonResponse({ error: 'Method not allowed' }, 405);
   }
 
-  try {
-    validateSecret(req);
-  } catch (error) {
-    return jsonResponse({ error: 'Unauthorized' }, 401);
+  const auth = await authorizeCron(req, 'SERVICE_RESCUE_CRON_SECRET');
+  if (!auth.ok) {
+    console.error(`[service-rescue] auth code=${auth.code}`);
+    return jsonResponse({ error: auth.publicError }, auth.status);
+  }
+
+  if (await isDryRunRequest(req)) {
+    return jsonResponse({ ok: true, dry_run: true });
   }
 
   try {
@@ -270,14 +275,6 @@ function buildEmail(params: {
       ${footer}
     `),
   };
-}
-
-function validateSecret(req: Request) {
-  const secret = Deno.env.get('SERVICE_RESCUE_CRON_SECRET');
-  if (!secret) return;
-  if (req.headers.get('x-cron-secret') !== secret) {
-    throw new Error('Unauthorized');
-  }
 }
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {

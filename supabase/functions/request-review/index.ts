@@ -2,16 +2,33 @@
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.7.1'
 import { Resend } from 'https://esm.sh/resend@2.0.0'
+import { authorizeCron, isDryRunRequest } from '../_shared/cronAuth.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
   'Content-Type': 'application/json'
 }
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
+  }
+
+  const auth = await authorizeCron(req, 'REQUEST_REVIEW_CRON_SECRET')
+  if (!auth.ok) {
+    console.error(`[request-review] auth code=${auth.code}`)
+    return new Response(
+      JSON.stringify({ error: auth.publicError }),
+      { status: auth.status, headers: corsHeaders }
+    )
+  }
+
+  if (await isDryRunRequest(req)) {
+    return new Response(
+      JSON.stringify({ ok: true, dry_run: true }),
+      { headers: corsHeaders }
+    )
   }
 
   try {
@@ -174,7 +191,7 @@ serve(async (req) => {
   } catch (error) {
     console.error('Error:', error)
     return new Response(
-      JSON.stringify({ error: error.message }),
+      JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
       { status: 500, headers: { ...corsHeaders } }
     )
   }
