@@ -21,6 +21,8 @@ const CivilLanding = () => {
   const [lawyers, setLawyers] = useState<Lawyer[]>([]);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const { user } = useAuth();
   const cardsRef = useRef<HTMLDivElement>(null);
@@ -43,7 +45,7 @@ const CivilLanding = () => {
       setIsLoading(true);
       try {
         const { searchLawyers } = await import('@/pages/api/search-lawyers');
-        const { lawyers: results } = await searchLawyers({
+        const response = await searchLawyers({
           specialty: "Derecho Civil",
           page: 1,
           pageSize: 15,
@@ -51,7 +53,15 @@ const CivilLanding = () => {
           orderDirection: 'desc'
         });
 
-        const completeResults = (results || []).filter((lawyer) => {
+        if (response?.error) {
+          setLoadError(response.error);
+          setLawyers([]);
+          return;
+        }
+        setLoadError(null);
+        const results = response?.lawyers || [];
+
+        const completeResults = results.filter((lawyer) => {
           return Boolean(
             lawyer.hourly_rate_clp > 0 &&
             lawyer.bio && lawyer.bio.trim() !== '' &&
@@ -92,13 +102,16 @@ const CivilLanding = () => {
         );
       } catch (error) {
         console.error("Error fetching civil lawyers:", error);
+        setLoadError('No pudimos cargar los abogados civiles. Intenta nuevamente.');
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchLawyers();
-  }, []);
+  }, [reloadToken]);
+
+  const pjudVerifiedCount = lawyers.filter((lawyer) => lawyer.pjud_verified).length;
 
   const faqs = [
     {
@@ -123,7 +136,7 @@ const CivilLanding = () => {
     <div className="min-h-screen bg-white pt-[104px]">
       <Helmet>
         <title>Abogado Civil en Chile | Deudas, Contratos y Arriendo | LegalUp</title>
-        <meta name="description" content="Encuentra abogados en Derecho Civil para deudas, pagarés, contratos, herencias y conflictos de arriendo. Compara perfiles verificados por el PJUD y agenda online." />
+        <meta name="description" content="Encuentra abogados en Derecho Civil para deudas, pagarés, contratos, herencias y conflictos de arriendo. Revisa su verificación y especialidad, y agenda online." />
         <link rel="canonical" href="https://legalup.cl/abogado-civil" />
         <script type="application/ld+json">
           {JSON.stringify({
@@ -164,7 +177,7 @@ const CivilLanding = () => {
                   Encuentra un abogado civil en Chile
                 </h1>
                 <p className="text-m sm:text-xl text-green-900 mb-8 max-w-3xl mx-auto">
-                  Deudas, pagarés, contratos, herencias y conflictos de arriendo o propiedad. Compara abogados verificados por el PJUD, revisa su tarifa y agenda una consulta online.
+                  Deudas, pagarés, contratos, herencias y conflictos de arriendo o propiedad. Compara perfiles con especialidad declarada, revisa su verificación y tarifa, y agenda una consulta online.
                 </p>
                 <p className="text-sm font-semibold text-green-900 mb-12">Consulta online de 60 minutos · Precio y disponibilidad visibles al reservar</p>
                 <div className="flex flex-col items-center gap-3 mb-4">
@@ -178,7 +191,7 @@ const CivilLanding = () => {
                   </Button>
                   <p className="text-sm text-gray-500 font-medium flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-green-500" />
-                    {lawyers.length > 0 ? `${lawyers.length} abogados verificados por el PJUD` : 'Abogados verificados por el PJUD'}
+                    {pjudVerifiedCount > 0 ? `${pjudVerifiedCount} abogados verificados por el PJUD` : 'Perfiles con especialidad declarada en Derecho Civil'}
                   </p>
                 </div>
               </div>
@@ -203,6 +216,11 @@ const CivilLanding = () => {
                   {[1, 2, 3, 4, 5, 6].map((i) => (
                     <div key={i} className="bg-gray-50 rounded-2xl h-96 animate-pulse border border-gray-100" />
                   ))}
+                </div>
+              ) : loadError ? (
+                <div className="text-center">
+                  <p className="text-gray-600 mb-4">{loadError}</p>
+                  <Button onClick={() => setReloadToken((value) => value + 1)}>Reintentar</Button>
                 </div>
               ) : lawyers.length === 0 ? (
                 <p className="text-center text-gray-600">Por ahora no hay abogados civiles publicados. Revisa la búsqueda general para ver otros perfiles.</p>

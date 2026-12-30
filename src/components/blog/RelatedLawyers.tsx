@@ -204,6 +204,10 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
     fetchLawyers();
   }, [category, articleId, contextKey]);
 
+  const pagePathForSlug = typeof window !== 'undefined' ? window.location.pathname : '';
+  const resolvedSlug = articleId || pagePathForSlug.split('/').pop() || '';
+  const context = legalContext;
+
   if (loading) {
     return (
       <div className="flex justify-center py-12">
@@ -212,11 +216,15 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
     );
   }
 
-  if (lawyers.length === 0) return null;
+  if (lawyers.length === 0) {
+    if (!context.cluster) return null;
+    return (
+      <div className="max-w-4xl mx-auto">
+        <BlogClusterLinks context={context} currentSlug={resolvedSlug} />
+      </div>
+    );
+  }
 
-  const pagePathForSlug = typeof window !== 'undefined' ? window.location.pathname : '';
-  const resolvedSlug = articleId || pagePathForSlug.split('/').pop() || '';
-  const context = legalContext;
   const heading = title || context.question || '¿Necesitas revisar tu caso?';
   const audienceLine = context.audienceLine;
 

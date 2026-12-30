@@ -64,7 +64,7 @@ const BlogArticle = () => {
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
                 title="Pensión de alimentos para hijos mayores de 18 en Chile"
-                description="Hasta cuándo se paga la pensión de alimentos a hijos mayores de 18 en Chile, cómo solicitar aumento o cese y qué dice la ley."
+                description="Hasta cuándo se paga la pensión de alimentos a hijos mayores de 18 en Chile, cómo solicitar su rebaja o cese y qué dice la ley."
                 image="/assets/pension-alimentos-hijos-mayores-18-chile-2026.png"
                 url="https://legalup.cl/blog/pension-alimentos-mayores-18-chile-2026"
                 datePublished="2026-06-16"

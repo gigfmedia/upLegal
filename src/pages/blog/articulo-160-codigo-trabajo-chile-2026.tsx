@@ -617,7 +617,7 @@ const BlogArticle = () => {
                             </Link>
                             <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/como-calcular-tu-finiquito-chile-2026"
+                                to="/blog/que-pasa-si-no-firmo-el-finiquito-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 ¿Qué pasa si no firmo el finiquito?

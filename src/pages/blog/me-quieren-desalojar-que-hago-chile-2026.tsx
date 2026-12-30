@@ -46,7 +46,7 @@ const BlogArticle = () => {
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
         title="Me quieren desalojar: qué hacer y derechos en Chile"
-        description="¿Te están pidiendo salir de la propiedad? Conoce tus derechos como arrendatario o propietario, plazos y pasos para responder."
+        description="¿Te están pidiendo salir de la propiedad? Conoce tus derechos como arrendatario, los plazos y los pasos para responder."
         image="/assets/desalojo-chile-2026.png"
         url="https://legalup.cl/blog/me-quieren-desalojar-que-hago-chile-2026"
         datePublished="2026-03-13"

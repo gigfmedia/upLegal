@@ -51,7 +51,7 @@ const BlogArticle = () => {
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
         title="Arriendo sin contrato en Chile: qué pasa y cómo cobrar"
-        description="Qué derechos tienes si arriendas sin contrato escrito en Chile, cómo acreditar el arriendo y cómo reclamar rentas o garantía."
+        description="Qué derechos tienes si arriendas sin contrato escrito en Chile, cómo acreditar el arriendo y qué hacer ante un conflicto o desalojo."
         image="/assets/sin-contrato-arriendo-2026.png"
         url="https://legalup.cl/blog/que-pasa-si-no-tengo-contrato-de-arriendo-chile-2026"
         datePublished="2026-03-26"
