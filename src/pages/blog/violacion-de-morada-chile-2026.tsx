@@ -538,9 +538,9 @@ const BlogArticle = () => {
                             La pregunta que queda abierta es si en el caso concreto existía o no autorización, si el ingreso fue realmente contra la voluntad del ocupante y qué pruebas existen para acreditarlo. Esa respuesta depende de los antecedentes específicos. Si quieres profundizar, revisa también nuestras guías sobre{" "}
                             <Link to="/blog/estafa-chile-2026" className="text-green-700 underline hover:text-green-500">Estafa en Chile: tipos, penas y cómo denunciar</Link>
                             ,{" "}
-                            <Link to="/blog/constancia-por-amenazas-chile-2026" className="text-green-700 underline hover:text-green-500">Constancia por amenazas en Chile: guía legal</Link>{" "}
+                            <Link to="/blog/constancia-por-amenazas-en-chile-2026" className="text-green-700 underline hover:text-green-500">Constancia por amenazas en Chile: guía legal</Link>{" "}
                             y{" "}
-                            <Link to="/blog/receptacion-en-chile-2026" className="text-green-700 underline hover:text-green-500">receptación en Chile</Link>. Si quieres revisar tu situación, puedes consultar con un{" "}
+                            <Link to="/blog/receptacion-chile-2026" className="text-green-700 underline hover:text-green-500">receptación en Chile</Link>. Si quieres revisar tu situación, puedes consultar con un{" "}
                             <Link to="/abogados-penales" className="text-green-700 underline hover:text-green-500">abogado penalista en Chile</Link>.
                         </p>
                     </div>

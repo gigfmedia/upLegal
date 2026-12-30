@@ -54,8 +54,8 @@ const BlogArticle = () => {
   return (
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
-        title="No me devuelven la garantía de arriendo en Chile: guía legal 2026 | LegalUp"
-        description="¿No te devuelven el mes de garantía? Conoce tus derechos, los plazos legales, la retención por bancos y cómo interponer una demanda por no devolución en Chile."
+        title="No me devuelven la garantía de arriendo: qué hacer en Chile"
+        description="Plazo para devolver la garantía de arriendo, qué gastos puede descontar el arrendador y cómo reclamar en Chile. Revisa tu caso con un abogado."
         image="/assets/no-devuelven-garantia-arriendo-chile-2026.png"
         url="https://legalup.cl/blog/no-devuelven-garantia-arriendo-chile-2026"
         datePublished="2026-04-08"

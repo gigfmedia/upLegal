@@ -59,7 +59,7 @@ const BlogArticle = () => {
                 title="Violencia contra Carabineros y desórdenes públicos en Chile 2026: qué hacer si fuiste detenido"
                 description="Aprende qué son los desórdenes públicos y la violencia contra Carabineros en Chile, qué hacer si fuiste detenido, tus derechos y cómo funciona el control de detención."
                 image="/assets/violencia-contra-carabineros-desordenes-publicos-chile-2026.png"
-                url="https://legalup.cl/blog/violencia-carabineros-desordenes-publicos-chile-2026"
+                url="https://legalup.cl/blog/violencia-contra-carabineros-desordenes-publicos-chile-2026"
                 datePublished="2026-07-03"
                 dateModified="2026-07-03"
                 faqs={faqs}
@@ -129,7 +129,7 @@ const BlogArticle = () => {
                 <div className="bg-white border sm:rounded-lg sm:shadow-sm p-4 sm:p-8">
                     <BlogShare
                         title="Violencia contra Carabineros y desórdenes públicos en Chile 2026"
-                        url="https://legalup.cl/blog/violencia-carabineros-desordenes-publicos-chile-2026"
+                        url="https://legalup.cl/blog/violencia-contra-carabineros-desordenes-publicos-chile-2026"
                         showBorder={false}
                     />
 
@@ -175,7 +175,7 @@ const BlogArticle = () => {
                             </Link>
                             ,{" "}
                             <Link
-                                to="/blog/constancia-por-amenazas-chile-2026"
+                                to="/blog/constancia-por-amenazas-en-chile-2026"
                                 className="text-green-700 underline hover:text-green-500"
                             >
                                 constancia por amenazas
@@ -501,7 +501,7 @@ const BlogArticle = () => {
                             La pregunta que queda abierta es cómo se aplican esas reglas a los hechos específicos de cada detención, qué pruebas existen y cómo la defensa puede impugnarlas. Esa respuesta depende de los antecedentes concretos. Si quieres profundizar, revisa también nuestras guías sobre{" "}
                             <Link to="/blog/estafa-chile-2026" className="text-green-700 underline hover:text-green-500">Estafa en Chile: tipos, penas y cómo denunciar</Link>
                             ,{" "}
-                            <Link to="/blog/receptacion-en-chile-2026" className="text-green-700 underline hover:text-green-500">Receptación en Chile: qué es y cuáles son las penas</Link>{" "}
+                            <Link to="/blog/receptacion-chile-2026" className="text-green-700 underline hover:text-green-500">Receptación en Chile: qué es y cuáles son las penas</Link>{" "}
                             y{" "}
                             <Link to="/blog/apropiacion-indebida-chile-2026" className="text-green-700 underline hover:text-green-500">Apropiación indebida en Chile: qué dice la ley</Link>. Si quieres revisar una situación particular, puedes consultar con un{" "}
                             <Link to="/abogados-penales" className="text-green-700 underline hover:text-green-500">abogado penalista en Chile</Link>.

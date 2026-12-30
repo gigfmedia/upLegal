@@ -147,7 +147,7 @@ const BlogArticle = () => {
                             </Link>
                             ,{" "}
                             <Link
-                                to="/blog/nulidad-del-despido-chile-2026"
+                                to="/blog/nulidad-despido-chile-2026"
                                 className="text-green-700 underline hover:text-green-500"
                             >
                                 nulidad del despido
@@ -603,7 +603,7 @@ const BlogArticle = () => {
                             </Link>
                             <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/nulidad-del-despido-chile-2026"
+                                to="/blog/nulidad-despido-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 Nulidad del despido (Ley Bustos)
@@ -617,7 +617,7 @@ const BlogArticle = () => {
                             </Link>
                             <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/finiquito-chile-2026"
+                                to="/blog/como-calcular-tu-finiquito-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 ¿Qué pasa si no firmo el finiquito?

@@ -5,41 +5,38 @@ import { searchLawyers } from '@/pages/api/search-lawyers';
 import { trackEvent } from '@/lib/track';
 import { Loader2 } from 'lucide-react';
 import { useInView } from 'react-intersection-observer';
+import { BlogClusterLinks } from './BlogClusterLinks';
 
-// FASE 5.19 — framing contextual por problema del artículo.
-// UN solo mapa slug→pregunta (sin condicionales de pathname dispersos).
+import { resolveLegalContext, type LegalContext } from '@/data/legalClusters';
+
+// Contexto por clúster/segmento (Familia, Penal, Civil/Arriendo) en un solo mapa.
 // articleSlug es metadata existente; sin nueva taxonomía ni copy inventado.
-const ARTICLE_QUESTIONS: { match: string[]; question: string }[] = [
-  { match: ['garantia'], question: '¿No te devolvieron la garantía?' },
-  { match: ['desalojo', 'desalojar', 'lanzamiento', 'devuelveme-mi-casa'], question: '¿Te están pidiendo dejar la propiedad?' },
-  { match: ['reajuste', 'ipc'], question: '¿Tienes dudas sobre el reajuste de tu arriendo?' },
-  { match: ['sin-contrato', 'no-tengo-contrato'], question: '¿Tienes un problema de arriendo sin contrato escrito?' },
-  { match: ['dicom', 'deuda-arriendo', 'demandar-por-no-pagar', 'cobranza', 'embargo', 'ejecutivo', 'no-me-pagan'], question: '¿Tienes una deuda de arriendo encima?' },
-  { match: ['cerradura'], question: '¿Tu arrendador te cambió la cerradura?' },
-  { match: ['tacita'], question: '¿Tu contrato venció y sigues arrendando?' },
-  { match: ['contrato', 'compraventa', 'cesion'], question: '¿Vas a firmar un contrato?' },
-  { match: ['cuantos-meses'], question: '¿Llevas meses sin pagar el arriendo?' },
-];
-
-const ARRIENDO_KEYWORDS = [
-  'arriendo', 'desalojo', 'desalojar', 'garantia', 'ipc', 'cerradura',
-  'tacita', 'contrato', 'dicom', 'lanzamiento', 'devuelveme', 'deuda',
-  'embargo', 'ejecutivo', 'cobranza', 'cuantos-meses',
-];
+export function resolveRelatedContext(articleSlug: string): {
+  question: string | null;
+  audience: 'arriendo' | 'familia' | 'penal' | 'civil' | 'otro';
+  cluster: LegalContext['cluster'];
+  segment: string;
+  audienceLine: string;
+  specialties: string[];
+  relatedSlugs: string[];
+  landingPath: string | null;
+} {
+  let ctx = resolveLegalContext(articleSlug, '');
+  if (ctx.audience === 'otro') ctx = resolveLegalContext(articleSlug, 'Derecho Civil');
+  return {
+    question: ctx.question,
+    audience: ctx.audience,
+    cluster: ctx.cluster,
+    segment: ctx.segment.id,
+    audienceLine: ctx.audienceLine,
+    specialties: ctx.specialties,
+    relatedSlugs: ctx.relatedSlugs,
+    landingPath: ctx.landingPath,
+  };
+}
 
 const SUPPORTING_SENTENCE =
   'Consulta con un abogado para revisar tu situación y entender qué alternativas tienes según tu caso.';
-
-export function resolveRelatedContext(articleSlug: string): { question: string | null; audience: 'arriendo' | 'civil' } {
-  const slug = (articleSlug || '').toLowerCase();
-  for (const entry of ARTICLE_QUESTIONS) {
-    if (entry.match.some((k) => slug.includes(k))) return { question: entry.question, audience: 'arriendo' };
-  }
-  if (ARRIENDO_KEYWORDS.some((k) => slug.includes(k))) {
-    return { question: '¿Necesitas revisar tu caso de arriendo?', audience: 'arriendo' };
-  }
-  return { question: null, audience: 'civil' };
-}
 
 interface RelatedLawyersProps {
   category: string;
@@ -50,6 +47,12 @@ interface RelatedLawyersProps {
 export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersProps) => {
   const [lawyers, setLawyers] = useState<Lawyer[]>([]);
   const [loading, setLoading] = useState(true);
+  const getArticleSlug = () =>
+    articleId || (typeof window !== 'undefined' ? window.location.pathname.split('/').pop() || '' : '');
+  const legalContext = resolveLegalContext(getArticleSlug(), category);
+  const contextKey = `${legalContext.cluster || 'otro'}:${legalContext.segment.id}:${legalContext.specialties.join('|')}`;
+  const legalContextRef = useRef(legalContext);
+  legalContextRef.current = legalContext;
 
   const { ref, inView } = useInView({
     triggerOnce: true,
@@ -65,11 +68,11 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
         const articleSlug = articleId || pagePath.split('/').pop() || '';
         // Backward-compatible aggregate + per-card events (real exposure, no duplicate on StrictMode)
         // GA4 path (preserved verbatim for historical continuity)
-        window.gtag('event', 'related_lawyers_shown', { specialty: category, page_path: pagePath, article_slug: articleSlug });
+        window.gtag('event', 'related_lawyers_shown', { specialty: category, page_path: pagePath, article_slug: articleSlug, cluster: legalContext.cluster, segment: legalContext.segment.id });
         // PostHog path via shared helper (owner-filtered, adds page_path/device_category/timestamp).
         // Mirrors the GA4 aggregate so the clean experiment is measurable in both systems.
         try {
-          trackEvent('related_lawyers_shown', { specialty: category, category, page_path: pagePath, article_slug: articleSlug, source: 'related_lawyers' });
+          trackEvent('related_lawyers_shown', { specialty: category, category, page_path: pagePath, article_slug: articleSlug, source: 'related_lawyers', cluster: legalContext.cluster, segment: legalContext.segment.id });
         } catch {}
         lawyers.forEach((lawyer: any, idx: number) => {
           const hasReviews = Boolean((lawyer.reviews || lawyer.review_count || 0) > 0);
@@ -84,6 +87,8 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
             review_count: lawyer.reviews || lawyer.review_count || 0,
             price: lawyer.consultationPrice || lawyer.hourlyRate || 0,
             availability: Boolean(lawyer.availability?.availableToday || lawyer.availableToday),
+            cluster: legalContext.cluster,
+            segment: legalContext.segment.id,
             card_position: idx,
           };
           window.gtag('event', 'related_lawyers_shown', perCardProps);
@@ -94,7 +99,7 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
         });
       }
     }
-  }, [inView, lawyers, category, articleId]);
+  }, [inView, lawyers, category, articleId, contextKey]);
 
   const handleLawyerClick = (lawyerId: string, position: number, e?: React.SyntheticEvent) => {
     // Booking button clicks are handled explicitly by RelatedLawyerCard.handleSchedule
@@ -129,6 +134,8 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
           review_count: lawyer?.reviews || lawyer?.review_count || 0,
           price: lawyer?.consultationPrice || lawyer?.hourlyRate || 0,
           availability: Boolean(lawyer?.availability?.availableToday || lawyer?.availableToday),
+          cluster: legalContext.cluster,
+          segment: legalContext.segment.id,
           card_position: position,
         };
         window.gtag('event', 'related_lawyer_clicked', { lawyer_id: lawyerId, specialty: category, ...baseProps });
@@ -157,8 +164,9 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
   useEffect(() => {
     const fetchLawyers = async () => {
       try {
+        const ctx = legalContextRef.current;
         const response = await searchLawyers({
-          specialty: category,
+          specialty: ctx.specialties.length > 0 ? ctx.specialties : category,
           pageSize: 6, // Fetch more to allow carousel
           page: 1,
           requirePrice: true
@@ -182,21 +190,8 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
             pjud_verified: Boolean(l.pjud_verified),
             experience_years: l.experience_years || 0,
             created_at: l.created_at || undefined,
-            availability: {
-              availableToday: true,
-              availableThisWeek: true,
-              quickResponse: true,
-              emergencyConsultations: true
-            }
+            availability: (l as any).availability,
           }));
-          // Diego Donoso al final
-          formatted.sort((a, b) => {
-            const aIsDiego = a.name.toLowerCase().includes('diego') && a.name.toLowerCase().includes('donoso');
-            const bIsDiego = b.name.toLowerCase().includes('diego') && b.name.toLowerCase().includes('donoso');
-            if (aIsDiego && !bIsDiego) return 1;
-            if (!aIsDiego && bIsDiego) return -1;
-            return 0;
-          });
           setLawyers(formatted);
         }
       } catch (error) {
@@ -207,7 +202,7 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
     };
 
     fetchLawyers();
-  }, [category]);
+  }, [category, articleId, contextKey]);
 
   if (loading) {
     return (
@@ -221,12 +216,9 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
 
   const pagePathForSlug = typeof window !== 'undefined' ? window.location.pathname : '';
   const resolvedSlug = articleId || pagePathForSlug.split('/').pop() || '';
-  const context = resolveRelatedContext(resolvedSlug);
+  const context = legalContext;
   const heading = title || context.question || '¿Necesitas revisar tu caso?';
-  const audienceLine =
-    context.audience === 'arriendo'
-      ? 'Abogados que atienden casos de arriendo y propiedad'
-      : 'Abogados disponibles para consultas de Derecho Civil';
+  const audienceLine = context.audienceLine;
 
   return (
     <section ref={ref} className="w-full mb-12">
@@ -256,6 +248,7 @@ export const RelatedLawyers = ({ category, title, articleId }: RelatedLawyersPro
             </div>
           ))}
         </div>
+        <BlogClusterLinks context={context} currentSlug={resolvedSlug} />
       </div>
     </section>
   );

@@ -40,8 +40,8 @@ const BlogArticle = () => {
   return (
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
-        title="Tácita reconducción en Chile: qué es y qué pasa si sigues arrendando sin contrato (Guía 2026)"
-        description="Si tu contrato de arriendo terminó pero sigues pagando y viviendo ahí, entraste en tácita reconducción. Descubre tus derechos y qué implica."
+        title="Tácita reconducción en Chile: qué es y cómo te afecta"
+        description="Qué es la tácita reconducción en un contrato de arriendo en Chile, cuándo se aplica y qué derechos y obligaciones mantienen las partes."
         image="/assets/tacita-reconduccion-chile-2026.png"
         url="https://legalup.cl/blog/tacita-reconduccion-chile-2026"
         datePublished="2026-04-13"

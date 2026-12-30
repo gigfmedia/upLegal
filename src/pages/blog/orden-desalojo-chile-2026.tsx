@@ -50,8 +50,8 @@ const BlogArticle = () => {
   return (
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
-        title="Orden de desalojo en Chile 2026: plazos, proceso y cómo defenderte | LegalUp"
-        description="¿Enfrentas una orden de desalojo? Descubre cuánto demora el lanzamiento con Carabineros en Chile, cómo funciona el juicio y qué hacer para defender tus derechos en 2026."
+        title="Orden de desalojo en Chile: plazos y cómo defenderte"
+        description="Qué es una orden de desalojo, cómo se ejecuta y plazos en Chile. Conoce tus opciones para oponerte o negociar con un abogado."
         image="/assets/orden-desalojo-chile-2026.png"
         url="https://legalup.cl/blog/orden-desalojo-chile-2026"
         datePublished="2026-03-20"

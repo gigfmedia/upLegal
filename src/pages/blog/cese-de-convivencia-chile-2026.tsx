@@ -66,8 +66,8 @@ const BlogArticle = () => {
     return (
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
-                title="Cese de convivencia en Chile 2026: cómo hacerlo y qué necesitas | LegalUp"
-                description="¿Planeas divorciarte en Chile? Conoce los requisitos y plazos del cese de convivencia en 2026, cómo obtenerlo en el Registro Civil y cómo acreditarlo fácilmente."
+                title="Cese de convivencia en Chile: requisitos y efectos"
+                description="Cómo acreditar el cese de convivencia para divorciarse en Chile, qué efectos tiene y qué pasos seguir. Consulta con un abogado de familia."
                 image="/assets/cese-de-convivencia-chile-2026.png"
                 url="https://legalup.cl/blog/cese-de-convivencia-chile-2026"
                 datePublished="2026-06-08"

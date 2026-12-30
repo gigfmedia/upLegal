@@ -55,6 +55,12 @@
     <priority>0.9</priority>
     <changefreq>weekly</changefreq>
   </url>
+  <url>
+    <loc>https://legalup.cl/abogado-civil</loc>
+    <lastmod>2026-12-30</lastmod>
+    <priority>0.9</priority>
+    <changefreq>weekly</changefreq>
+  </url>
 
   <url>
     <loc>https://legalup.cl/abogado-laboral</loc>
@@ -448,7 +454,7 @@
   </url>
 
   <url>
-    <loc>https://legalup.cl/blog/recomocimiento-paternidad-chile-2026</loc>
+    <loc>https://legalup.cl/blog/reconocimiento-paternidad-chile-2026</loc>
     <lastmod>2026-06-18</lastmod>
     <priority>0.8</priority>
     <changefreq>monthly</changefreq>
@@ -567,7 +573,7 @@
   </url>
 
   <url>
-    <loc>https://legalup.cl/blog/carta-despido-chile-2026</loc>
+    <loc>https://legalup.cl/blog/carta-de-despido-chile-2026</loc>
     <lastmod>2026-07-14</lastmod>
     <priority>0.8</priority>
     <changefreq>monthly</changefreq>
@@ -612,6 +618,13 @@
     <loc>https://legalup.cl/blog/pagare-chile-2026</loc>
     <lastmod>2026-07-23</lastmod>
     <priority>0.8</priority>
+    <changefreq>monthly</changefreq>
+  </url>
+
+  <url>
+    <loc>https://legalup.cl/blog/cesion-de-derechos-chile-2026</loc>
+    <lastmod>2026-12-30</lastmod>
+    <priority>0.7</priority>
     <changefreq>monthly</changefreq>
   </url>
 

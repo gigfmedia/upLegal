@@ -60,8 +60,8 @@ const BlogArticle = () => {
     return (
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
-                title="Incumplimiento del régimen de relación directa y regular en Chile 2026: qué hacer si no te dejan ver a tus hijos"
-                description="Aprende qué hacer si no te permiten cumplir el régimen de visitas en Chile. Conoce las medidas judiciales, sanciones, mediación y cómo exigir el cumplimiento de la relación directa y regular."
+                title="Incumplimiento del régimen de visitas en Chile: qué hacer"
+                description="Qué hacer si el otro progenitor no cumple el régimen de visitas, cómo acreditarlo y qué puede pedir al tribunal de familia."
                 image="/assets/incumplimiento-regimen-visitas-chile-2026.png"
                 url="https://legalup.cl/blog/incumplimiento-regimen-visitas-chile-2026"
                 datePublished="2026-06-15"
@@ -162,7 +162,7 @@ const BlogArticle = () => {
 
                         <div className="bg-blue-50 border-l-4 border-blue-500 p-5 rounded-r-xl">
                             <p className="font-bold text-blue-900">Importante</p>
-                            <p className="text-blue-800">Si todavía no conoces el funcionamiento general de esta institución, revisa nuestra guía sobre <Link to="/blog/regimen-visitas-chile-2026" className="underline">Régimen de visitas en Chile 2026</Link>.</p>
+                            <p className="text-blue-800">Si todavía no conoces el funcionamiento general de esta institución, revisa nuestra guía sobre <Link to="/blog/regimen-de-visitas-chile-2026" className="underline">Régimen de visitas en Chile 2026</Link>.</p>
                         </div>
                         <p className="text-gray-600 mt-4">La relación directa y regular no se limita a la entrega y devolución del niño en fechas determinadas. Comprende también el derecho a mantener comunicaciones regulares, a recibir información sobre la educación y salud del hijo, y a participar en decisiones relevantes de su vida. El incumplimiento de cualquiera de estas facetas puede ser igualmente reclamable ante el tribunal, aunque muchas personas se concentran únicamente en el régimen presencial.</p>
                     </div>
@@ -213,7 +213,7 @@ const BlogArticle = () => {
                         </div>
                         <p className="text-gray-600 mt-4">
                             Si tienes dudas sobre este tema, revisa nuestras guías sobre{" "}
-                            <Link to="/blog/pension-alimentos-chile-2026" className="text-green-700 underline">pensión de alimentos</Link>,{" "}
+                            <Link to="/blog/derecho-de-familia-chile-2026" className="text-green-700 underline">pensión de alimentos</Link>,{" "}
                             <Link to="/blog/deuda-pension-alimentos-chile-2026" className="text-green-700 underline">deuda de pensión de alimentos</Link>{" "}
                             y{" "}
                             <Link to="/blog/aumento-pension-alimentos-chile-2026" className="text-green-700 underline">aumento de pensión de alimentos</Link>.

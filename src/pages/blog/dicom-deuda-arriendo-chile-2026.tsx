@@ -48,8 +48,8 @@ const BlogArticle = () => {
   return (
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
-        title="DICOM y deuda de arriendo en Chile: ¿Cuándo te puede afectar? Guía 2026 | LegalUp"
-        description="¿Puedes ir a DICOM por deuda de arriendo? No es automático. Descubre cuándo el arrendador puede reportarte, qué dice la ley y cómo protegerte si ya estás en DICOM."
+        title="DICOM y deuda de arriendo en Chile: cuándo te afecta"
+        description="Cuándo una deuda de arriendo puede llegar a DICOM, qué hacer ante un cobrador y cómo regularizar tu situación en Chile."
         image="/assets/dicom-arriendo-chile-2026.png"
         url="https://legalup.cl/blog/dicom-deuda-arriendo-chile-2026"
         datePublished="2026-04-10"

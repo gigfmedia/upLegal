@@ -34,10 +34,19 @@ describe('blogCtaDestinations', () => {
     ).toBe('/abogado-laboral');
   });
 
-  it('categoría sin landing dedicada cae a búsqueda genérica', () => {
+  it('Derecho Civil ahora usa la landing civil', () => {
     expect(
       resolveBlogCtaDestination({ slug: 'inexistente-xyz', category: 'Derecho Civil' })
-    ).toBe('/search?specialty=Derecho%20Civil');
+    ).toBe('/abogado-civil');
+    expect(
+      resolveBlogCtaDestination({ slug: 'pagare-chile-2026', category: 'Derecho Civil' })
+    ).toBe('/abogado-civil');
+  });
+
+  it('categoría sin landing dedicada cae a búsqueda genérica', () => {
+    expect(
+      resolveBlogCtaDestination({ slug: 'inexistente-xyz', category: 'Derecho de Consumidor' })
+    ).toBe('/search?specialty=Derecho%20de%20Consumidor');
   });
 
   it('desalojo: usa la landing de arriendo aunque el artículo sea Derecho Civil', () => {

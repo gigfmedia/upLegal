@@ -48,7 +48,7 @@ const ArriendoLanding = () => {
                     orderDirection: 'desc'
                 });
 
-                let completeResults = (results || []).filter((lawyer) => {
+                const completeResults = (results || []).filter((lawyer) => {
                     return Boolean(
                         lawyer.hourly_rate_clp > 0 &&
                         lawyer.bio && lawyer.bio.trim() !== '' &&
@@ -116,7 +116,7 @@ const ArriendoLanding = () => {
                             Encuentra un abogado de arriendos en Chile
                         </h1>
                         <p className="text-m sm:text-xl text-green-900 mb-8 max-w-3xl mx-auto">
-                            Consulta online de 60 minutos con abogados verificados por el PJUD. Abogados disponibles hoy, precios visibles y sin letra chica. Agenda en minutos.
+                            Consulta online de 60 minutos con abogados verificados por el PJUD. Precios visibles, agenda online y sin letra chica.
                         </p>
                         <p className="text-sm font-semibold text-green-900 mb-12">Consultas desde $35.000 — 60 minutos</p>
 
@@ -127,13 +127,13 @@ const ArriendoLanding = () => {
                                     className="bg-gray-900 hover:bg-green-900 text-white h-14 px-8 mb-4 text-lg font-semibold w-full sm:w-auto shadow-lg hover:shadow-xl transition-all"
                                     onClick={scrollToCards}
                                 >
-                                    Ver abogados de arriendos disponibles
+                                    Ver abogados para arriendo
                                     <ArrowRight className="ml-2 h-5 w-5" />
                                 </Button>
                             </div>
                             <p className="text-sm text-gray-500 font-medium flex items-center gap-2">
                                 <CheckCircle2 className="h-4 w-4 text-green-500" />
-                                {lawyers.length > 0 ? `${lawyers.length} abogados verificados por el PJUD` : 'Abogados disponibles'} · Precio y disponibilidad visibles
+                                {lawyers.length > 0 ? `${lawyers.length} abogados verificados por el PJUD` : 'Abogados verificados por el PJUD'} · Precio y disponibilidad visibles al reservar
                             </p>
                         </div>
                     </div>
@@ -148,7 +148,7 @@ const ArriendoLanding = () => {
                 <div className="max-w-7xl mx-auto py-16 sm:py-24 px-4 sm:px-6">
                     <div className="mb-12 text-center">
                         <h2 className="text-3xl font-bold text-gray-900 mb-4">
-                            Abogados especializados en Arrendamiento
+                            Abogados para casos de arriendo y propiedad
                         </h2>
                     </div>
 
@@ -310,7 +310,7 @@ const ArriendoLanding = () => {
                         className="bg-white text-green-900 hover:bg-gray-100 h-14 px-10 text-lg font-bold shadow-lg hover:shadow-xl transition-all"
                         onClick={scrollToCards}
                     >
-                        Ver abogados de arriendos disponibles
+                        Ver abogados para arriendo
                     </Button>
                 </div>
               </div>

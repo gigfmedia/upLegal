@@ -145,14 +145,14 @@ const BlogArticle = () => {
                         <p className="text-gray-600 mt-4">
                             Si estás enfrentando una situación legal, revisa también nuestras guías sobre{" "}
                             <Link
-                                to="/blog/violencia-carabineros-desordenes-publicos-chile-2026"
+                                to="/blog/violencia-contra-carabineros-desordenes-publicos-chile-2026"
                                 className="text-green-900 underline hover:text-green-600"
                             >
                                 violencia contra Carabineros
                             </Link>
                             ,{" "}
                             <Link
-                                to="/blog/constancia-por-amenazas-chile-2026"
+                                to="/blog/constancia-por-amenazas-en-chile-2026"
                                 className="text-green-900 underline hover:text-green-600"
                             >
                                 constancia por amenazas

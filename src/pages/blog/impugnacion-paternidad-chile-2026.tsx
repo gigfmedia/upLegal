@@ -62,8 +62,8 @@ const BlogArticle = () => {
     return (
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
-                title="Impugnación de paternidad en Chile 2026: requisitos, plazos y procedimiento"
-                description="Aprende qué es la impugnación de paternidad en Chile, cuándo procede, quién puede solicitarla, cómo funciona la prueba de ADN y qué efectos produce una sentencia favorable."
+                title="Impugnación de paternidad en Chile: plazos y pasos"
+                description="Qué es la impugnación de paternidad, quién puede solicitarla, plazos y pruebas en Chile. Revisa tu caso con un abogado de familia."
                 image="/assets/impugnacion-paternidad-chile-2026.png"
                 url="https://legalup.cl/blog/impugnacion-paternidad-chile-2026"
                 datePublished="2026-06-19"
@@ -338,10 +338,10 @@ const BlogArticle = () => {
                         </p>
                         <p className="text-gray-600">
                             Revisa nuestras guías sobre{" "}
-                            <Link to="/blog/pension-alimentos-chile-2026" className="text-green-700 underline">pensión de alimentos en Chile</Link>,{" "}
+                            <Link to="/blog/derecho-de-familia-chile-2026" className="text-green-700 underline">pensión de alimentos en Chile</Link>,{" "}
                             <Link to="/blog/deuda-pension-alimentos-chile-2026" className="text-green-700 underline">deuda de pensión de alimentos</Link>{" "}
                             y{" "}
-                            <Link to="/blog/pension-alimentos-hijos-mayores-18-chile-2026" className="text-green-700 underline">pensión para mayores de 18 años</Link>.
+                            <Link to="/blog/pension-alimentos-mayores-18-chile-2026" className="text-green-700 underline">pensión para mayores de 18 años</Link>.
                         </p>
                     </div>
 
@@ -437,7 +437,7 @@ const BlogArticle = () => {
                         <div className="flex flex-wrap gap-2">
                             {[
                                 { label: "Reconocimiento de paternidad", to: "/blog/reconocimiento-paternidad-chile-2026" },
-                                { label: "Pensión de alimentos", to: "/blog/pension-alimentos-chile-2026" },
+                                { label: "Pensión de alimentos", to: "/blog/derecho-de-familia-chile-2026" },
                                 { label: "Cuidado personal", to: "/blog/cuidado-personal-hijos-chile-2026" },
                                 { label: "Relación directa y regular", to: "/blog/regimen-de-visitas-chile-2026" },
                                 { label: "Autorización para salir del país con menores", to: "/blog/autorizacion-salir-pais-menores-chile-2026" }

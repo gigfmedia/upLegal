@@ -56,8 +56,8 @@ const BlogArticle = () => {
     return (
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
-                title="¿Cómo pedir una orden de alejamiento en Chile? Requisitos y procedimiento (2026)"
-                description="¿Necesitas pedir una orden de alejamiento en Chile? Conoce los requisitos, quién puede solicitarla, cuánto dura y qué hacer si la persona incumple la medida cautelar."
+                title="Orden de alejamiento en Chile: cómo solicitarla y plazos"
+                description="Cómo pedir una orden de alejamiento en Chile, quién puede solicitarla, qué medidas puede ordenar el tribunal y qué hacer si se incumple."
                 image="/assets/orden-de-alejamiento-chile-2026.png"
                 url="https://legalup.cl/blog/orden-de-alejamiento-chile-2026"
                 datePublished="2026-06-26"
@@ -155,7 +155,7 @@ const BlogArticle = () => {
                             </Link>
                             ,{" "}
                             <Link
-                                to="/blog/constancia-por-amenazas-chile-2026"
+                                to="/blog/constancia-por-amenazas-en-chile-2026"
                                 className="text-green-700 underline hover:text-green-500"
                             >
                                 constancia por amenazas

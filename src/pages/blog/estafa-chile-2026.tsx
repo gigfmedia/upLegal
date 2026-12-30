@@ -165,7 +165,7 @@ const BlogArticle = () => {
                             ,{" "}
                             <Link to="/blog/hurto-chile-2026" className="text-green-700 underline hover:text-green-500">hurto en Chile</Link>{" "}
                             y{" "}
-                            <Link to="/blog/receptacion-en-chile-2026" className="text-green-700 underline hover:text-green-500">receptación en Chile</Link>.
+                            <Link to="/blog/receptacion-chile-2026" className="text-green-700 underline hover:text-green-500">receptación en Chile</Link>.
                         </p>
                     </div>
 

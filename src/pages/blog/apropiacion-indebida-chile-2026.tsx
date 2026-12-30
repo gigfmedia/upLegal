@@ -56,8 +56,8 @@ const BlogArticle = () => {
     return (
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
-                title="Apropiación indebida en Chile: penas, ejemplos y cómo denunciar (2026)"
-                description="¿Te apropiaron dinero o bienes en Chile? Descubre qué es la apropiación indebida, ejemplos comunes, las penas asociadas y cómo presentar una denuncia penal paso a paso."
+                title="Apropiación indebida en Chile: delito, pena y qué hacer"
+                description="Qué es la apropiación indebida en Chile, cuándo configura delito, qué pena arriesga y cómo proceder si te acusan o eres víctima."
                 image="/assets/apropiacion-indebida-chile-2026.png"
                 url="https://legalup.cl/blog/apropiacion-indebida-chile-2026"
                 datePublished="2026-06-25"
@@ -162,7 +162,7 @@ const BlogArticle = () => {
                             </Link>
                             ,{" "}
                             <Link
-                                to="/blog/receptacion-en-chile-2026"
+                                to="/blog/receptacion-chile-2026"
                                 className="text-green-900 underline hover:text-green-600"
                             >
                                 receptación en Chile

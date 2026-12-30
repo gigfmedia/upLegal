@@ -52,8 +52,8 @@ const BlogArticle = () => {
   return (
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
-        title="¿Cómo echar a un familiar de mi casa o desalojarlo legalmente en Chile 2026? Guía paso a paso"
-        description="¿Necesitas echar a un familiar de tu casa en Chile? Aprende cómo desalojarlo legalmente, qué acción presentar, cuánto demora y qué hacer si no quiere irse."
+        title="Cómo desalojar a un familiar en Chile: vía legal y plazos"
+        description="Qué vía legal existe para desalojar a un familiar en Chile, cuánto demora y qué documentos conviene revisar antes de demandar."
         image="/assets/desalojar-familiar-chile-2026.png"
         url="https://legalup.cl/blog/como-desalojar-a-un-familiar-de-mi-casa-chile-2026"
         datePublished="2026-05-25"

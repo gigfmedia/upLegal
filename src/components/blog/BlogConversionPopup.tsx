@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { X } from 'lucide-react';
 import { resolveBlogCtaDestination } from './blogCtaDestinations';
 import { persistArticleSlug } from '@/lib/bookingAttribution';
+import { resolveLegalContext } from '@/data/legalClusters';
 
 interface BlogConversionPopupProps {
   category?: string;
@@ -64,7 +65,8 @@ const BlogConversionPopup: React.FC<BlogConversionPopupProps> = ({
       
       if (typeof window !== 'undefined' && window.gtag) {
         const slug = window.location.pathname.split('/').pop() || '';
-        window.gtag('event', 'blog_popup_shown', { specialty: category, article_slug: slug });
+        const legalContext = resolveLegalContext(slug, category);
+        window.gtag('event', 'blog_popup_shown', { specialty: category, cluster: legalContext.cluster, segment: legalContext.segment.id, article_slug: slug });
       }
     };
 
@@ -111,7 +113,8 @@ const BlogConversionPopup: React.FC<BlogConversionPopupProps> = ({
     const slug = pagePath.split('/').pop() || '';
     persistArticleSlug(slug, resolvedTarget, pagePath);
     if (typeof window !== 'undefined' && window.gtag) {
-      window.gtag('event', 'blog_popup_clicked', { specialty: category, article_slug: slug });
+      const legalContext = resolveLegalContext(slug, category);
+      window.gtag('event', 'blog_popup_clicked', { specialty: category, cluster: legalContext.cluster, segment: legalContext.segment.id, article_slug: slug });
     }
   };
 
@@ -119,7 +122,7 @@ const BlogConversionPopup: React.FC<BlogConversionPopupProps> = ({
 
   const content = {
     title: title || "¿Necesitas resolver este problema?",
-    message: message || `Habla hoy con un abogado especialista en ${category}.`,
+    message: message || 'Cuéntanos tu caso para revisar alternativas con un abogado.',
     buttonText: buttonText || "Agendar con un abogado",
   };
 
@@ -150,7 +153,7 @@ const BlogConversionPopup: React.FC<BlogConversionPopupProps> = ({
               <ul className="text-xs text-gray-600 space-y-1 mb-2">
                 <li className="flex items-center gap-1.5"><span className="text-green-600">✓</span> Videollamada online</li>
                 <li className="flex items-center gap-1.5"><span className="text-green-600">✓</span> Precio transparente</li>
-                <li className="flex items-center gap-1.5"><span className="text-green-600">✓</span> Agenda inmediata</li>
+                <li className="flex items-center gap-1.5"><span className="text-green-600">✓</span> Agenda online</li>
               </ul>
 
               <div className="w-full">
@@ -188,7 +191,7 @@ const BlogConversionPopup: React.FC<BlogConversionPopupProps> = ({
               <ul className="text-sm text-gray-600 space-y-1.5 mb-2">
                 <li className="flex items-center gap-2"><span className="text-green-600">✓</span> Videollamada online</li>
                 <li className="flex items-center gap-2"><span className="text-green-600">✓</span> Precio transparente</li>
-                <li className="flex items-center gap-2"><span className="text-green-600">✓</span> Agenda inmediata</li>
+                <li className="flex items-center gap-2"><span className="text-green-600">✓</span> Agenda online</li>
               </ul>
 
               <div className="w-full pt-2">

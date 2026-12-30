@@ -1,4 +1,5 @@
 import { articles } from '@/data/blogArticles';
+import { resolveClusterLanding } from '@/data/legalClusters';
 
 /**
  * Destino comercial canónico por categoría de artículo.
@@ -7,6 +8,7 @@ import { articles } from '@/data/blogArticles';
  */
 const CATEGORY_LANDING: Record<string, string> = {
   'Derecho Inmobiliario': '/abogado-arriendo',
+  'Derecho Civil': '/abogado-civil',
   'Derecho de Familia': '/abogado-familia',
   'Derecho Penal': '/abogado-penal',
   'Derecho Laboral': '/abogado-laboral',
@@ -44,6 +46,8 @@ export function resolveBlogCtaDestination({ slug, category, targetUrl }: Resolve
   if (slug && SLUG_LANDING[slug]) return SLUG_LANDING[slug];
   if (slug) {
     const entry = articles.find((a) => a.id === slug);
+    const clusterLanding = resolveClusterLanding(slug, entry?.category || category);
+    if (clusterLanding) return clusterLanding;
     if (entry?.category && CATEGORY_LANDING[entry.category]) {
       return CATEGORY_LANDING[entry.category];
     }

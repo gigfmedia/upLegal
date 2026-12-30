@@ -52,8 +52,8 @@ const BlogArticle = () => {
     return (
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
-                title="Receptación en Chile 2026: qué es este delito y cuáles son las penas"
-                description="Conoce qué es el delito de receptación en Chile, cuándo se configura, cuáles son las penas, qué ocurre si compraste un objeto robado y cómo funciona la investigación penal."
+                title="Receptación en Chile: qué es, pena y qué hacer"
+                description="Qué es el delito de receptación en Chile, qué pena arriesga comprar o vender cosas robadas y qué hacer si te acusan o eres víctima."
                 image="/assets/receptacion-chile-2026.png"
                 url="https://legalup.cl/blog/receptacion-chile-2026"
                 datePublished="2026-07-05"

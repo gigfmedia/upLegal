@@ -154,7 +154,7 @@ const BlogArticle = () => {
                             </Link>{" "}
                             {/* y{" "}
                             <Link
-                                to="/blog/embargo-de-bienes-chile-2026"
+                                to="/blog/embargo-chile-2026"
                                 className="text-green-700 underline hover:text-green-500"
                             >
                                 embargo de bienes
@@ -640,7 +640,7 @@ const BlogArticle = () => {
                             </Link>
                             {/* <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/embargo-de-bienes-chile-2026"
+                                to="/blog/embargo-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 Embargo de bienes en Chile
@@ -654,7 +654,7 @@ const BlogArticle = () => {
                             </Link>
                             {/* <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/cobro-de-deudas-entre-particulares-chile-2026"
+                                to="/blog/como-cobrar-deuda-legalmente-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 Cobro de deudas entre particulares

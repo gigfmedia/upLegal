@@ -44,8 +44,8 @@ const BlogArticle = () => {
   return (
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
-        title="¿Cuánto pueden subir tu arriendo en Chile 2026? El límite legal y qué hacer si te pasaron"
-        description="En Chile el arriendo puede subir según el IPC, pero hay condiciones. Si te subieron más de lo permitido o sin aviso, tienes derechos. Abogado disponible en LegalUp — consulta hoy."
+        title="Me subieron el arriendo en Chile: cuánto y qué hacer"
+        description="Cuánto pueden subirte el arriendo en Chile, qué dice la ley y el contrato sobre el reajuste por IPC y qué hacer si el aumento no respeta lo pactado."
         image="/assets/arriendo-chile-2026.png"
         url="https://legalup.cl/blog/me-subieron-el-arriendo-que-hago-2026"
         datePublished="2026-01-13"

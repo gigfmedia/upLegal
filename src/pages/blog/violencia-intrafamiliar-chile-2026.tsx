@@ -336,7 +336,7 @@ const BlogArticle = () => {
                             <Link to="/blog/divorcio-unilateral-chile-2026" className="text-green-700 underline">divorcio unilateral en Chile</Link>,{" "}
                             <Link to="/blog/compensacion-economica-divorcio-chile-2026" className="text-green-700 underline">compensación económica</Link>{" "}
                             y{" "}
-                            <Link to="/blog/acuerdo-completo-suficiente-chile-2026" className="text-green-700 underline">Acuerdo Completo y Suficiente (ACS)</Link>.
+                            <Link to="/blog/acuerdo-completo-y-suficiente-chile-2026" className="text-green-700 underline">Acuerdo Completo y Suficiente (ACS)</Link>.
                         </p>
                     </div>
 

@@ -51,8 +51,8 @@ const BlogArticle = () => {
     return (
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
-                title="Reconocimiento de deuda en Chile 2026: qué es, cómo hacerlo y cuándo conviene firmarlo"
-                description="Aprende qué es un reconocimiento de deuda en Chile, cuándo conviene utilizarlo, qué información debe contener, cómo se diferencia de un pagaré y qué hacer si el deudor no paga."
+                title="Reconocimiento de deuda en Chile: validez y cómo hacerlo"
+                description="Qué validez tiene un reconocimiento de deuda en Chile, qué debe incluir y cómo puede usarse para cobrar. Guía práctica 2026."
                 image="/assets/reconocimiento-de-deuda-chile-2026.png"
                 url="https://legalup.cl/blog/reconocimiento-de-deuda-chile-2026"
                 datePublished="2026-07-27"
@@ -156,7 +156,7 @@ const BlogArticle = () => {
                             </Link>{" "}
                             {/* y{" "}
                             <Link
-                                to="/blog/contrato-de-mutuo-chile-2026"
+                                to="/blog/reconocimiento-de-deuda-chile-2026"
                                 className="text-green-700 underline hover:text-green-500"
                             >
                                 contrato de mutuo
@@ -566,7 +566,7 @@ const BlogArticle = () => {
                             </Link>
                             {/* <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/contrato-de-mutuo-chile-2026"
+                                to="/blog/reconocimiento-de-deuda-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 Contrato de mutuo en Chile
@@ -580,7 +580,7 @@ const BlogArticle = () => {
                             </Link>
                             <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/cobro-de-deudas-entre-particulares-chile-2026"
+                                to="/blog/como-cobrar-deuda-legalmente-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 Cobro de deudas entre particulares

@@ -594,7 +594,7 @@ const BlogArticle = () => {
                             </Link>
                             <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/cobro-de-deudas-entre-particulares-chile-2026"
+                                to="/blog/como-cobrar-deuda-legalmente-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 Cobro de deudas entre particulares

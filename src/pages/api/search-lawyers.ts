@@ -45,9 +45,7 @@ const SPECIALTY_MAPPING: Record<string, string[]> = {
   // Civil
   'civil': ['Derecho Civil'],
   'contrato': ['Derecho Civil'],
-  'arriendo': ['Derecho Civil'],
   'compraventa': ['Derecho Civil'],
-  'arrendamiento': ['Derecho Civil'],
   'responsabilidad civil': ['Derecho Civil'],
   'daños y perjuicios': ['Derecho Civil'],
   
@@ -61,8 +59,8 @@ const SPECIALTY_MAPPING: Record<string, string[]> = {
   'patente': ['Derecho Comercial'],
   'propiedad intelectual': ['Derecho Comercial'],
   
-  // Inmobiliario — busca primero abogados con especialidad "Derecho Inmobiliario" registrada
-  // y también incluye "Derecho Civil" como fallback (perfil más amplio).
+  // Inmobiliario/arriendo — busca abogados con especialidad "Derecho Inmobiliario"
+  // y también "Derecho Civil" como fallback (perfil más amplio).
   'inmobiliario': ['Derecho Inmobiliario', 'Derecho Civil'],
   'derecho inmobiliario': ['Derecho Inmobiliario', 'Derecho Civil'],
   'arriendo': ['Derecho Inmobiliario', 'Derecho Civil'],
@@ -121,7 +119,6 @@ const SPECIALTY_MAPPING: Record<string, string[]> = {
   'derecho de familia': ['Derecho de Familia'],
   'derecho laboral': ['Derecho Laboral'],
   'derecho penal': ['Derecho Penal'],
-  'derecho inmobiliario': ['Derecho Inmobiliario', 'Derecho Civil'],
   'derecho civil': ['Derecho Civil'],
   'derecho comercial': ['Derecho Comercial'],
   'derecho tributario': ['Derecho Tributario'],
@@ -174,9 +171,7 @@ export async function searchLawyers(params: SearchParams = {}) {
     const to = from + validatedPageSize - 1;
 
     // Construir consulta base usando public_profiles (vista con filtros de visibilidad).
-    // public_profiles ya aplica: role='lawyer', public_listing_enabled=true, blocked=false.
-    // No es necesario repetir estos filtros en el query builder, pero los mantenemos
-    // como capa adicional de seguridad en el cliente.
+    // public_profiles ya aplica role='lawyer', blocked=false y hourly_rate_clp > 0.
     let queryBuilder = supabase
       .from('public_profiles')
       .select(select, { count: 'exact' })
@@ -263,8 +258,7 @@ export async function searchLawyers(params: SearchParams = {}) {
       queryBuilder = queryBuilder.or(conditionsStr);
     }
 
-    // Filtros adicionales - public_profiles ya filtra por public_listing_enabled y blocked
-    // Pero añadimos una verificación adicional para seguridad
+    // Filtros adicionales de búsqueda
     if (location) {
       const locationTerm = location.toString().trim();
       if (locationTerm) {

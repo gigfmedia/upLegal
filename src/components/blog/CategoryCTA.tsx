@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react';
 import type { BlogTopic } from './blogConversionConfig';
 import { resolveBlogCtaDestination } from './blogCtaDestinations';
 import { track } from '@/lib/track';
+import { clusterFromCtaCategory, resolveLegalContext } from '@/data/legalClusters';
 
 interface CategoryCTAProps {
   category: 'laboral' | 'arriendo' | 'familia' | 'penal' | 'consumidor' | 'civil';
@@ -16,13 +17,13 @@ const CategoryCTA: React.FC<CategoryCTAProps> = ({ category, topic }) => {
     laboral: {
       title: '¿Necesitas ayuda con un tema laboral?',
       description: 'Un abogado laboral puede revisar tu caso, calcular indemnizaciones y ayudarte a demandar dentro del plazo legal.',
-      link: '/search?specialty=Derecho%20Laboral',
+      link: '/abogado-laboral',
       linkText: 'Revisar mi caso con un abogado',
     },
     arriendo: {
       title: '¿Tienes problemas con un arriendo o desalojo?',
-      description: 'Protege tu propiedad o tus derechos como arrendatario con la ayuda de un experto en juicios de arrendamiento.',
-      link: '/search?specialty=Derecho%20Civil',
+      description: 'Protege tu propiedad o tus derechos como arrendatario con la ayuda de abogados que atienden casos de arriendo y propiedad.',
+      link: '/abogado-arriendo',
       linkText: 'Revisar mi caso con un abogado',
     },
     familia: {
@@ -34,7 +35,7 @@ const CategoryCTA: React.FC<CategoryCTAProps> = ({ category, topic }) => {
     penal: {
       title: '¿Enfrentas una situación penal?',
       description: 'Cada minuto cuenta. Obtén una defensa técnica sólida o recibe asesoría para interponer querellas criminales.',
-      link: '/search?specialty=Derecho%20Penal',
+      link: '/abogado-penal',
       linkText: 'Revisar mi caso con un abogado',
     },
     consumidor: {
@@ -46,7 +47,7 @@ const CategoryCTA: React.FC<CategoryCTAProps> = ({ category, topic }) => {
     civil: {
       title: '¿Tienes un pagaré, una deuda o un juicio ejecutivo?',
       description: 'Un abogado civil puede revisar tu caso, explicar tus opciones legales y ayudarte a defender tus derechos o recuperar lo que te deben.',
-      link: '/search?specialty=Derecho%20Civil',
+      link: '/abogado-civil',
       linkText: 'Revisar mi caso con un abogado',
     },
   };
@@ -79,7 +80,7 @@ const CategoryCTA: React.FC<CategoryCTAProps> = ({ category, topic }) => {
     },
     penal: {
       description: 'Encuentra abogados penalistas verificados para defensa o querella criminal.',
-      link: '/search?specialty=Derecho%20Penal',
+      link: '/abogado-penal',
       linkText: 'Revisar mi caso con un abogado',
     },
     familia: {
@@ -98,11 +99,15 @@ const CategoryCTA: React.FC<CategoryCTAProps> = ({ category, topic }) => {
   const handleClick = () => {
     try {
       const pagePath = window.location.pathname;
+      const articleSlug = pagePath.split('/').pop() || '';
+      const legalContext = resolveLegalContext(articleSlug, category);
       track.commercialCTAClicked({
-        article_slug: pagePath.split('/').pop() || '',
+        article_slug: articleSlug,
         page_path: pagePath + window.location.search,
         legal_category: category,
         specialty: category,
+        cluster: clusterFromCtaCategory(category),
+        segment: legalContext.segment.id,
         destination: activeContent.link,
         cta_type: 'category',
         cta_location: 'category_cta',

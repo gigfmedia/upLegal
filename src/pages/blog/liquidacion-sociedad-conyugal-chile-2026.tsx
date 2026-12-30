@@ -161,7 +161,7 @@ const BlogArticle = () => {
                             </Link>
                             ,{" "}
                             <Link
-                                to="/blog/divorcio-mutuo-acuerdo-chile-2026"
+                                to="/blog/divorcio-de-mutuo-acuerdo-chile-2026"
                                 className="text-green-700 underline hover:text-green-500"
                             >
                                 divorcio de mutuo acuerdo
@@ -384,7 +384,7 @@ const BlogArticle = () => {
                         </div>
                         <p className="text-gray-600">
                             Si aún no conoces las diferencias entre ambos procedimientos, revisa nuestra guía sobre{" "}
-                            <Link to="/blog/divorcio-mutuo-acuerdo-chile-2026" className="text-green-700 underline">divorcio de mutuo acuerdo en Chile</Link>{" "}
+                            <Link to="/blog/divorcio-de-mutuo-acuerdo-chile-2026" className="text-green-700 underline">divorcio de mutuo acuerdo en Chile</Link>{" "}
                             y nuestra guía sobre{" "}
                             <Link to="/blog/divorcio-unilateral-chile-2026" className="text-green-700 underline">divorcio unilateral en Chile</Link>.
                         </p>
