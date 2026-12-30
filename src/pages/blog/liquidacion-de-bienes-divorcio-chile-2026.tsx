@@ -145,13 +145,13 @@ const BlogArticle = () => {
                             Si estás en proceso de divorcio, revisa también nuestras guías sobre{" "}
                             <Link to="/blog/divorcio-unilateral-chile-2026" className="text-green-700 underline hover:text-green-500">divorcio unilateral</Link>
                             ,{" "}
-                            <Link to="/blog/divorcio-mutuo-acuerdo-chile-2026" className="text-green-700 underline hover:text-green-500">divorcio de mutuo acuerdo</Link>
+                            <Link to="/blog/divorcio-de-mutuo-acuerdo-chile-2026" className="text-green-700 underline hover:text-green-500">divorcio de mutuo acuerdo</Link>
                             ,{" "}
                             <Link to="/blog/compensacion-economica-divorcio-chile-2026" className="text-green-700 underline hover:text-green-500">compensación económica</Link>
                             ,{" "}
-                            <Link to="/blog/cese-convivencia-chile-2026" className="text-green-700 underline hover:text-green-500">cese de convivencia</Link>
+                            <Link to="/blog/cese-de-convivencia-chile-2026" className="text-green-700 underline hover:text-green-500">cese de convivencia</Link>
                             ,{" "}
-                            <Link to="/blog/acuerdo-completo-suficiente-chile-2026" className="text-green-700 underline hover:text-green-500">Acuerdo Completo y Suficiente (ACS)</Link>{" "}
+                            <Link to="/blog/acuerdo-completo-y-suficiente-chile-2026" className="text-green-700 underline hover:text-green-500">Acuerdo Completo y Suficiente (ACS)</Link>{" "}
                             y{" "}
                             <Link to="/blog/liquidacion-sociedad-conyugal-chile-2026" className="text-green-700 underline hover:text-green-500">liquidación de sociedad conyugal</Link>.
                         </p>
@@ -364,7 +364,7 @@ const BlogArticle = () => {
                         </div>
                         <p className="text-gray-600 mt-4">
                             En algunos casos ambas materias se negocian simultáneamente, pero jurídicamente corresponden a procedimientos distintos. Puedes profundizar revisando nuestra guía sobre{" "}
-                            <Link to="/blog/acuerdo-completo-suficiente-chile-2026" className="text-green-700 underline">Acuerdo Completo y Suficiente (ACS) en Chile</Link>.
+                            <Link to="/blog/acuerdo-completo-y-suficiente-chile-2026" className="text-green-700 underline">Acuerdo Completo y Suficiente (ACS) en Chile</Link>.
                         </p>
                     </div>
 

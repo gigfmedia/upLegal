@@ -63,10 +63,10 @@ const BlogArticle = () => {
     return (
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
-                title="Pensión de alimentos para hijos mayores de 18 años en Chile 2026: hasta cuándo se paga y cuándo termina la obligación (Guía Completa)"
-                description="Aprende hasta cuándo se debe pagar pensión de alimentos a hijos mayores de 18 años en Chile, cuándo termina la obligación, qué ocurre con estudiantes universitarios y cómo solicitar el cese o rebaja."
+                title="Pensión de alimentos para hijos mayores de 18 en Chile"
+                description="Hasta cuándo se paga la pensión de alimentos a hijos mayores de 18 en Chile, cómo solicitar su rebaja o cese y qué dice la ley."
                 image="/assets/pension-alimentos-hijos-mayores-18-chile-2026.png"
-                url="https://legalup.cl/blog/pension-alimentos-hijos-mayores-18-chile-2026"
+                url="https://legalup.cl/blog/pension-alimentos-mayores-18-chile-2026"
                 datePublished="2026-06-16"
                 dateModified="2026-06-16"
                 faqs={faqs}
@@ -136,7 +136,7 @@ const BlogArticle = () => {
                 <div className="bg-white border sm:rounded-lg sm:shadow-sm p-4 sm:p-8">
                     <BlogShare
                         title="Pensión de alimentos para hijos mayores de 18 años en Chile 2026"
-                        url="https://legalup.cl/blog/pension-alimentos-hijos-mayores-18-chile-2026"
+                        url="https://legalup.cl/blog/pension-alimentos-mayores-18-chile-2026"
                         showBorder={false}
                     />
 
@@ -447,7 +447,7 @@ const BlogArticle = () => {
                 <div className="mt-8">
                     <BlogShare
                         title="Pensión de alimentos para hijos mayores de 18 años en Chile 2026"
-                        url="https://legalup.cl/blog/pension-alimentos-hijos-mayores-18-chile-2026"
+                        url="https://legalup.cl/blog/pension-alimentos-mayores-18-chile-2026"
                     />
                 </div>
 

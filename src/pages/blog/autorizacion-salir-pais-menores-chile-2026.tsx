@@ -356,10 +356,10 @@ const BlogArticle = () => {
                         </p>
                         <p className="text-gray-600">
                             Puedes revisar también nuestras guías sobre{" "}
-                            <Link to="/blog/pension-alimentos-chile-2026" className="text-green-700 underline">pensión de alimentos</Link>,{" "}
+                            <Link to="/blog/derecho-de-familia-chile-2026" className="text-green-700 underline">pensión de alimentos</Link>,{" "}
                             <Link to="/blog/deuda-pension-alimentos-chile-2026" className="text-green-700 underline">deuda de pensión de alimentos</Link>{" "}
                             y{" "}
-                            <Link to="/blog/pension-alimentos-hijos-mayores-18-chile-2026" className="text-green-700 underline">pensión para hijos mayores de 18 años</Link>.
+                            <Link to="/blog/pension-alimentos-mayores-18-chile-2026" className="text-green-700 underline">pensión para hijos mayores de 18 años</Link>.
                         </p>
                     </div>
 

@@ -45,8 +45,8 @@ const BlogArticle = () => {
   return (
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
-        title="¿Cuánto tarda un desalojo en Chile? De 3 meses a 1 año — lo que dice la ley"
-        description="Un desalojo en Chile puede tardar entre 3 meses y más de un año, dependiendo del tribunal y si hay oposición. Conoce las etapas, los plazos reales y cuándo conviene actuar con un abogado."
+        title="Cuánto demora un juicio de desalojo en Chile"
+        description="Etapas y tiempos estimados de un juicio de desalojo en Chile, qué factores influyen y cómo preparar tu caso."
         image="/assets/desalojo-2-chile-2026.png"
         url="https://legalup.cl/blog/cuanto-demora-juicio-desalojo-chile-2026"
         datePublished="2026-03-16"
@@ -175,7 +175,7 @@ const BlogArticle = () => {
             </div>
           </div>
 
-          <RelatedLawyers category="Derecho Civil" title="¿Estás evaluando iniciar un juicio de desalojo? Abogados disponibles hoy" />
+          <RelatedLawyers category="Derecho Civil" title="¿Estás evaluando iniciar un juicio de desalojo?" />
             <p className="text-gray-600 mb-6 leading-relaxed">
               Si necesitas revisar tu situación particular, puedes <Link to="/abogado-arriendo" className="text-green-700 underline hover:text-green-500">consultar con un abogado de arriendos</Link> en minutos.
             </p>

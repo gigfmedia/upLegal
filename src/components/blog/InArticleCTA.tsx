@@ -6,6 +6,7 @@ import { useInView } from 'react-intersection-observer';
 import { resolveBlogCtaDestination } from './blogCtaDestinations';
 import { persistArticleSlug } from '@/lib/bookingAttribution';
 import { track } from '@/lib/track';
+import { resolveLegalContext } from '@/data/legalClusters';
 
 interface InArticleCTAProps {
   category?: string;
@@ -29,7 +30,7 @@ const InArticleCTA: React.FC<InArticleCTAProps> = ({
   const DEFAULT_TITLE = "¿Necesitas resolver tu situación?";
   const DEFAULT_MESSAGE = "Un abogado puede analizar tu caso y orientarte sobre las alternativas disponibles.";
   const DEFAULT_BUTTON = "Consultar con un abogado";
-  const DEFAULT_BADGES = ["Respuesta hoy", "Consulta online", "60 minutos", "Precio fijo"];
+  const DEFAULT_BADGES = ["Agenda según disponibilidad", "Consulta online", "60 minutos", "Precio fijo"];
   const activeBadges = badges ?? DEFAULT_BADGES;
   const resolvedTarget = (() => {
     if (typeof window === 'undefined') {
@@ -49,9 +50,12 @@ const InArticleCTA: React.FC<InArticleCTAProps> = ({
       if (typeof window !== 'undefined' && window.gtag) {
         const pagePath = window.location.pathname;
         const articleSlug = pagePath.split('/').pop() || '';
+        const legalContext = resolveLegalContext(articleSlug, category);
         window.gtag('event', 'blog_inline_cta_shown', {
           specialty: category,
           category,
+          cluster: legalContext.cluster,
+          segment: legalContext.segment.id,
           article_slug: articleSlug,
           page_path: pagePath,
           cta_position: 'in_article',
@@ -67,9 +71,12 @@ const InArticleCTA: React.FC<InArticleCTAProps> = ({
     const pagePath = window.location.pathname;
     const articleSlug = pagePath.split('/').pop() || '';
     persistArticleSlug(articleSlug, resolvedTarget, pagePath);
+    const legalContext = resolveLegalContext(articleSlug, category);
     track.commercialCTAClicked({
       specialty: category,
       legal_category: category,
+      cluster: legalContext.cluster,
+      segment: legalContext.segment.id,
       article_slug: articleSlug,
       page_path: pagePath + window.location.search,
       cta_location: 'in_article',

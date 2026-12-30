@@ -196,7 +196,7 @@ const BlogArticle = () => {
                             <div className="bg-blue-50 p-4 rounded-xl">
                                 <h3 className="font-bold text-blue-900">Derecho a recibir alimentos</h3>
                                 <p className="text-blue-800">Una vez establecida la filiación, el padre puede ser obligado a contribuir económicamente al bienestar del hijo.</p>
-                                <p className="text-blue-700 text-sm mt-1">Si deseas profundizar, revisa nuestra guía sobre <Link to="/blog/pension-alimentos-chile-2026" className="underline">Pensión de alimentos en Chile</Link>.</p>
+                                <p className="text-blue-700 text-sm mt-1">Si deseas profundizar, revisa nuestra guía sobre <Link to="/blog/derecho-de-familia-chile-2026" className="underline">Pensión de alimentos en Chile</Link>.</p>
                             </div>
                             <div className="bg-blue-50 p-4 rounded-xl">
                                 <h3 className="font-bold text-blue-900">Derecho a heredar</h3>
@@ -365,8 +365,8 @@ const BlogArticle = () => {
                         </p>
                         <p className="text-gray-600">
                             Revisa nuestras guías sobre{" "}
-                            <Link to="/blog/pension-alimentos-chile-2026" className="text-green-700 underline hover:text-green-600">pensión de alimentos</Link>,{" "}
-                            <Link to="/blog/pension-alimentos-hijos-mayores-18-chile-2026" className="text-green-700 underline hover:text-green-600">pensión para mayores de 18 años</Link>{" "}
+                            <Link to="/blog/derecho-de-familia-chile-2026" className="text-green-700 underline hover:text-green-600">pensión de alimentos</Link>,{" "}
+                            <Link to="/blog/pension-alimentos-mayores-18-chile-2026" className="text-green-700 underline hover:text-green-600">pensión para mayores de 18 años</Link>{" "}
                             y{" "}
                             <Link to="/blog/deuda-pension-alimentos-chile-2026" className="text-green-700 underline hover:text-green-600">deuda de alimentos</Link>.
                         </p>

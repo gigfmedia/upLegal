@@ -82,7 +82,7 @@ const BlogArticle = () => {
                 title="Acuerdo Completo y Suficiente (ACS) en Chile 2026: qué es, requisitos y cómo funciona en un divorcio"
                 description="Aprende qué es el Acuerdo Completo y Suficiente (ACS), cuándo es obligatorio, qué debe incluir, cómo se aprueba y qué errores pueden hacer que el tribunal lo rechace."
                 image="/assets/acuerdo-completo-suficiente-chile-2026.png"
-                url="https://legalup.cl/blog/acuerdo-completo-suficiente-chile-2026"
+                url="https://legalup.cl/blog/acuerdo-completo-y-suficiente-chile-2026"
                 datePublished="2026-06-10"
                 dateModified="2026-06-10"
                 faqs={faqs}
@@ -140,8 +140,8 @@ const BlogArticle = () => {
                         </div>
                         <div className="flex items-center gap-2">
                             <Clock className="h-4 w-4" />
-                            <ReadTime slug="acuerdo-completo-suficiente-chile-2026" />
-                              <ArticleViews slug="acuerdo-completo-suficiente-chile-2026" />
+                            <ReadTime slug="acuerdo-completo-y-suficiente-chile-2026" />
+                              <ArticleViews slug="acuerdo-completo-y-suficiente-chile-2026" />
                         </div>
                     </div>
                 </div>
@@ -152,7 +152,7 @@ const BlogArticle = () => {
                 <div className="bg-white border sm:rounded-lg sm:shadow-sm p-4 sm:p-8">
                     <BlogShare
                         title="Acuerdo Completo y Suficiente (ACS) en Chile 2026"
-                        url="https://legalup.cl/blog/acuerdo-completo-suficiente-chile-2026"
+                        url="https://legalup.cl/blog/acuerdo-completo-y-suficiente-chile-2026"
                         showBorder={false}
                     />
 

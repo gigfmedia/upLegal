@@ -145,6 +145,7 @@ const ArriendoLanding = lazy(() => import('./pages/ArriendoLanding'));
 const LaboralLanding = lazy(() => import('./pages/LaboralLanding'));
 const PenalLanding = lazy(() => import('./pages/PenalLanding'));
 const FamiliaLanding = lazy(() => import('./pages/FamiliaLanding'));
+const CivilLanding = lazy(() => import('./pages/CivilLanding'));
 const DocumentPage = lazy(() => import('./documents/pages/DocumentPage'));
 
 // Blog routes
@@ -516,6 +517,7 @@ const AppContent = () => {
               <Route path="/abogado-laboral" element={<LaboralLanding />} />
               <Route path="/abogado-penal" element={<PenalLanding />} />
               <Route path="/abogado-familia" element={<FamiliaLanding />} />
+              <Route path="/abogado-civil" element={<CivilLanding />} />
               <Route path="/review" element={<ReviewPage />} />
               <Route path="/documentos/:slug" element={<DocumentPage />} />
 

@@ -122,10 +122,10 @@ const BlogArticle = () => {
     return (
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
-                title="Régimen de visitas en Chile 2026: derechos, horarios y qué hacer si no te dejan ver a tu hijo"
-                description="Conoce cómo funciona el régimen de visitas en Chile 2026, qué derechos tienen los padres, cómo fijarlo judicialmente y qué hacer si existe incumplimiento."
+                title="Régimen de visitas en Chile: derechos y cómo fijarlo"
+                description="Qué es el régimen de visitas, cómo se fija o modifica y qué hacer si no se cumple en Chile. Guía 2026 con abogados de familia."
                 image="/assets/regimen-de-visitas-chile-2026.png"
-                url="https://legalup.cl/blog/regimen-visitas-chile-2026"
+                url="https://legalup.cl/blog/regimen-de-visitas-chile-2026"
                 datePublished="2026-05-29"
                 dateModified="2026-05-29"
                 faqs={faqs}
@@ -202,7 +202,7 @@ const BlogArticle = () => {
 
                     <BlogShare
                         title="Régimen de visitas en Chile 2026"
-                        url="https://legalup.cl/blog/regimen-visitas-chile-2026"
+                        url="https://legalup.cl/blog/regimen-de-visitas-chile-2026"
                         showBorder={false}
                     />
 
@@ -728,11 +728,11 @@ const BlogArticle = () => {
                 <div className="mt-8">
                     <BlogShare
                         title="Régimen de visitas en Chile 2026"
-                        url="https://legalup.cl/blog/regimen-visitas-chile-2026"
+                        url="https://legalup.cl/blog/regimen-de-visitas-chile-2026"
                     />
                 </div>
 
-                <BlogNavigation currentArticleId="regimen-visitas-chile-2026" />
+                <BlogNavigation currentArticleId="regimen-de-visitas-chile-2026" />
 
                 <div className="mt-4 text-center">
                     <Link

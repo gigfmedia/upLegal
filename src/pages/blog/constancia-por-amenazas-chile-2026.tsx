@@ -62,10 +62,10 @@ const BlogArticle = () => {
     return (
         <div className="min-h-screen bg-white">
             <BlogGrowthHacks
-                title="Constancia por amenazas en Chile 2026: dónde hacerla, cuándo corresponde y qué hacer si te amenazan (Guía Completa)"
-                description="Aprende qué es una constancia por amenazas, cuándo corresponde realizarla, dónde se presenta y cuándo debes hacer una denuncia formal en Chile."
+                title="Constancia por amenazas en Chile: dónde y cómo hacerla"
+                description="Dónde presentar una constancia por amenazas en Chile, qué antecedentes llevar y qué pasos seguir. Orientación con abogados penalistas."
                 image="/assets/constancia-amenazas-chile-2026.png"
-                url="https://legalup.cl/blog/constancia-amenazas-chile-2026"
+                url="https://legalup.cl/blog/constancia-por-amenazas-en-chile-2026"
                 datePublished="2026-06-22"
                 dateModified="2026-06-22"
                 faqs={faqs}
@@ -135,7 +135,7 @@ const BlogArticle = () => {
                 <div className="bg-white border sm:rounded-lg sm:shadow-sm p-4 sm:p-8">
                     <BlogShare
                         title="Constancia por amenazas en Chile 2026"
-                        url="https://legalup.cl/blog/constancia-amenazas-chile-2026"
+                        url="https://legalup.cl/blog/constancia-por-amenazas-en-chile-2026"
                         showBorder={false}
                     />
 
@@ -576,7 +576,7 @@ const BlogArticle = () => {
                             La pregunta que queda abierta es si en el caso concreto los hechos constituyen un delito que la Fiscalía deba investigar o si corresponde solo un registro preventivo. Esa respuesta depende de la gravedad y reiteración de las amenazas. Si quieres profundizar, revisa también nuestras guías sobre{" "}
                             <Link to="/blog/estafa-chile-2026" className="text-green-700 underline hover:text-green-500">Estafa en Chile: tipos, penas y cómo denunciar</Link>
                             ,{" "}
-                            <Link to="/blog/receptacion-en-chile-2026" className="text-green-700 underline hover:text-green-500">Receptación en Chile: qué es y cuáles son las penas</Link>{" "}
+                            <Link to="/blog/receptacion-chile-2026" className="text-green-700 underline hover:text-green-500">Receptación en Chile: qué es y cuáles son las penas</Link>{" "}
                             y{" "}
                             <Link to="/blog/apropiacion-indebida-chile-2026" className="text-green-700 underline hover:text-green-500">Apropiación indebida en Chile: qué dice la ley</Link>. Si quieres revisar tu situación, puedes consultar con un{" "}
                             <Link to="/abogados-penales" className="text-green-700 underline hover:text-green-500">abogado penalista en Chile</Link>.
@@ -605,7 +605,7 @@ const BlogArticle = () => {
                 <div className="mt-8">
                     <BlogShare
                         title="Constancia por amenazas en Chile 2026"
-                        url="https://legalup.cl/blog/constancia-por-amenazas-chile-2026"
+                        url="https://legalup.cl/blog/constancia-por-amenazas-en-chile-2026"
                     />
                 </div>
 

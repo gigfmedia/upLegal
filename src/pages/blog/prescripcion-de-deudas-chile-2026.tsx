@@ -153,7 +153,7 @@ const BlogArticle = () => {
                             </Link>{" "}
                             y{" "}
                             <Link
-                                to="/blog/embargo-de-bienes-chile-2026"
+                                to="/blog/embargo-chile-2026"
                                 className="text-green-700 underline hover:text-green-500"
                             >
                                 embargo de bienes
@@ -583,7 +583,7 @@ const BlogArticle = () => {
                             </Link>
                             <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/embargo-de-bienes-chile-2026"
+                                to="/blog/embargo-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 Embargo de bienes en Chile
@@ -597,14 +597,14 @@ const BlogArticle = () => {
                             </Link>
                             <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/dicom-chile-2026"
+                                to="/blog/dicom-deuda-arriendo-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 DICOM: cuándo una deuda puede informarse
                             </Link>
                             <span className="text-gray-300">|</span>
                             <Link
-                                to="/blog/contrato-de-mutuo-chile-2026"
+                                to="/blog/reconocimiento-de-deuda-chile-2026"
                                 className="text-green-700 underline hover:text-green-500 text-sm"
                             >
                                 Contrato de mutuo en Chile

@@ -52,7 +52,7 @@ const BlogArticle = () => {
   return (
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
-        title="Arriendo en Chile 2026: derechos del arrendatario y arrendador | LegalUp"
+        title="Arriendo en Chile 2026: derechos del arrendatario y arrendador"
         description="Guía completa de arriendo en Chile 2026: desalojo, garantía, reajuste IPC, contratos y derechos legales. Todo lo que necesitas saber antes de arrendar o demandar."
         image="/assets/derecho-arrendamiento-chile-2026.png"
         url="https://legalup.cl/blog/derecho-arrendamiento-chile-guia-completa-2026"
@@ -297,7 +297,7 @@ const BlogArticle = () => {
 
             <div className="text-center py-4 border-t border-b border-gray-100 my-8">
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest mb-3">Artículo relacionado</p>
-              <Link to="/blog/que-pasa-si-no-pago-arriendo-chile-2026" className="inline-flex flex-wrap items-center justify-center gap-2 text-blue-600 font-bold hover:underline bg-blue-50 px-8 py-4 rounded-xl transition-all hover:bg-blue-100 text-sm sm:text-base">
+              <Link to="/blog/me-pueden-demandar-por-no-pagar-el-arriendo-chile-2026" className="inline-flex flex-wrap items-center justify-center gap-2 text-blue-600 font-bold hover:underline bg-blue-50 px-8 py-4 rounded-xl transition-all hover:bg-blue-100 text-sm sm:text-base">
                 👉 ¿Qué pasa si no pago el arriendo en Chile?
                 <ChevronRight className="h-4 w-4" />
               </Link>

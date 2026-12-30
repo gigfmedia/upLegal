@@ -50,8 +50,8 @@ const BlogArticle = () => {
   return (
     <div className="min-h-screen bg-white">
       <BlogGrowthHacks
-        title="¿Qué pasa si no tengo contrato de arriendo en Chile? (Guía legal 2026)"
-        description="Arrendar sin contrato escrito es mucho más común de lo que parece en Chile. Descubre tus derechos y qué hacer en esta Guía 2026."
+        title="Arriendo sin contrato en Chile: qué pasa y cómo cobrar"
+        description="Qué derechos tienes si arriendas sin contrato escrito en Chile, cómo acreditar el arriendo y qué hacer ante un conflicto o desalojo."
         image="/assets/sin-contrato-arriendo-2026.png"
         url="https://legalup.cl/blog/que-pasa-si-no-tengo-contrato-de-arriendo-chile-2026"
         datePublished="2026-03-26"

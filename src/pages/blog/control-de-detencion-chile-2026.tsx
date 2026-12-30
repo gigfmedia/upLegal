@@ -165,7 +165,7 @@ const BlogArticle = () => {
                             </Link>
                             ,{" "}
                             <Link
-                                to="/blog/violencia-carabineros-desordenes-publicos-chile-2026"
+                                to="/blog/violencia-contra-carabineros-desordenes-publicos-chile-2026"
                                 className="text-green-700 underline hover:text-green-500"
                             >
                                 violencia contra Carabineros
@@ -399,7 +399,7 @@ const BlogArticle = () => {
                             ,{" "}
                             <Link to="/blog/lesiones-leves-chile-2026" className="text-green-700 underline">Lesiones leves en Chile 2026</Link>{" "}
                             y{" "}
-                            <Link to="/blog/constancia-por-amenazas-chile-2026" className="text-green-700 underline">Constancia por amenazas en Chile 2026</Link>.
+                            <Link to="/blog/constancia-por-amenazas-en-chile-2026" className="text-green-700 underline">Constancia por amenazas en Chile 2026</Link>.
                         </p>
                     </div>
 
