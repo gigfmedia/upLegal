@@ -166,33 +166,17 @@ SET pjud_registry_match = true
 WHERE pjud_verified = true
   AND pjud_registry_match = false;
 
--- Transicion legacy: los perfiles que ya estaban listados por los flags
--- historicos conservan visibilidad publica, sin convertir el match PJUD en
--- identidad acreditada. Los perfiles nuevos quedan ocultos hasta que el
--- servidor registre un match PJUD (public_listing_enabled = true).
-UPDATE public.profiles
-SET public_listing_enabled = true
-WHERE role = 'lawyer'
-  AND (
-    COALESCE(verified, false)
-    OR COALESCE(pjud_verified, false)
-    OR COALESCE(pjud_registry_match, false)
-    OR COALESCE(identity_verified, false)
-  );
+-- No se republica automaticamente ningun perfil: public_listing_enabled nace
+-- false y solo se actualiza mediante consentimiento/administracion explicita.
 
--- 4. Trigger de integridad: el navegador nunca escribe estados de verificacion.
--- En expand, service_role conserva compatibilidad con escrituras legacy.
--- La fase contract agrega/valida los invariantes estrictos.
+-- 4. Trigger de integridad: el navegador nunca escribe estados de verificacion,
+-- rating, conteos ni bloqueo. Las RPC SECURITY DEFINER y service_role si pueden.
 CREATE OR REPLACE FUNCTION public.security_preserve_profile_verification()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 BEGIN
-  IF COALESCE(auth.role(), '') = 'service_role' THEN
-    RETURN NEW;
-  END IF;
-
   IF TG_OP = 'INSERT' THEN
     NEW.rut := NULL;
     NEW.pjud_verified := false;
@@ -204,6 +188,16 @@ BEGIN
     NEW.identity_verification_status := 'pending';
     NEW.public_listing_enabled := false;
     NEW.verification_message := NULL;
+    NEW.rating := 0;
+    NEW.review_count := 0;
+    NEW.blocked := false;
+    NEW := jsonb_populate_record(NEW, jsonb_build_object('case_count', 0));
+    RETURN NEW;
+  END IF;
+
+  IF COALESCE(auth.role(), '') = 'service_role'
+     OR current_user IN ('postgres', 'supabase_admin', 'supabase_auth_admin', 'service_role')
+     OR public.security_platform_admin() THEN
     RETURN NEW;
   END IF;
 
@@ -216,7 +210,11 @@ BEGIN
      OR NEW.identity_verification_method IS DISTINCT FROM OLD.identity_verification_method
      OR NEW.identity_verification_status IS DISTINCT FROM OLD.identity_verification_status
      OR NEW.public_listing_enabled IS DISTINCT FROM OLD.public_listing_enabled
-     OR NEW.verification_message IS DISTINCT FROM OLD.verification_message THEN
+     OR NEW.verification_message IS DISTINCT FROM OLD.verification_message
+     OR NEW.rating IS DISTINCT FROM OLD.rating
+     OR NEW.review_count IS DISTINCT FROM OLD.review_count
+     OR NEW.blocked IS DISTINCT FROM OLD.blocked
+     OR (to_jsonb(NEW)->>'case_count') IS DISTINCT FROM (to_jsonb(OLD)->>'case_count') THEN
     RAISE EXCEPTION 'Los datos de verificacion profesional son administrados por el servidor'
       USING ERRCODE = '42501';
   END IF;
@@ -229,68 +227,47 @@ CREATE TRIGGER security_preserve_profile_verification
   BEFORE INSERT OR UPDATE ON public.profiles
   FOR EACH ROW EXECUTE FUNCTION public.security_preserve_profile_verification();
 
+-- El trigger de signup solo completa nombres no sensibles desde metadata.
+CREATE OR REPLACE FUNCTION public.fix_profile_after_signup()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_meta jsonb := COALESCE(NEW.raw_user_meta_data, '{}'::jsonb);
+BEGIN
+  UPDATE public.profiles AS p
+  SET first_name = COALESCE(
+        NULLIF(btrim(v_meta->>'first_name'), ''),
+        NULLIF(btrim(v_meta->>'given_name'), ''),
+        p.first_name
+      ),
+      last_name = COALESCE(
+        NULLIF(btrim(v_meta->>'last_name'), ''),
+        NULLIF(btrim(v_meta->>'family_name'), ''),
+        p.last_name
+      ),
+      display_name = COALESCE(
+        NULLIF(btrim(v_meta->>'display_name'), ''),
+        NULLIF(btrim(v_meta->>'full_name'), ''),
+        NULLIF(btrim(v_meta->>'name'), ''),
+        p.display_name
+      ),
+      updated_at = now()
+  WHERE p.user_id = NEW.id;
+
+  RETURN NEW;
+END;
+$$;
+
 -- 5. RLS: expand mantiene las policies/grants legacy.
 -- No se eliminan policies ni se revoca anon/authenticated en esta fase.
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
--- 6. Superficie publica explicita: solo abogados habilitados y solo columnas
--- no sensibles. Los flags publicos se derivan de la identidad acreditada para
--- no presentar verificaciones legacy basadas solo en una consulta publica como
--- titulares. public_listing_enabled es el estado transicional de escaparate,
--- independiente de identity_verified. blocked se filtra y no se expone.
---
--- DROP VIEW sin CASCADE es intencional: si otro objeto depende de la vista, la
--- migracion falla de forma visible en vez de borrar dependencias en silencio.
-DROP VIEW IF EXISTS public.public_profiles;
-CREATE VIEW public.public_profiles
-WITH (security_barrier = true)
-AS
-SELECT
-  id,
-  user_id,
-  role,
-  first_name,
-  last_name,
-  display_name,
-  avatar_url,
-  bio,
-  location,
-  website,
-  specialties,
-  hourly_rate_clp,
-  contact_fee_clp,
-  response_time,
-  satisfaction_rate,
-  languages,
-  availability,
-  (pjud_registry_match AND identity_verified) AS pjud_verified,
-  pjud_registry_match,
-  identity_verified,
-  identity_verification_status,
-  (verified AND identity_verified) AS verified,
-  available_for_hire,
-  bar_number,
-  bar_association_number,
-  education,
-  certifications,
-  experience_years,
-  rating,
-  review_count,
-  case_count,
-  university,
-  study_start_year,
-  study_end_year,
-  profile_setup_completed,
-  is_founder,
-  created_at,
-  updated_at
-FROM public.profiles
-WHERE role = 'lawyer'
-  AND public_listing_enabled = true
-  AND COALESCE(blocked, false) = false;
-
-REVOKE ALL ON TABLE public.public_profiles FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON TABLE public.public_profiles TO anon, authenticated, service_role;
+-- 6. La superficie publica public_profiles se reconstruye de forma no destructiva
+-- en 20261219000000, preservando el contrato 25/38 columnas. No se elimina la
+-- vista existente en esta fase EXPAND.
 
 -- 7. Pruebas de un solo uso: almacenamiento atomico por nonce, solo service_role.
 CREATE TABLE IF NOT EXISTS public.verify_lawyer_proof_consumptions (
@@ -377,19 +354,53 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'RUT_INVALID');
   END IF;
 
-  UPDATE public.profiles
+  UPDATE public.profiles AS p
   SET rut = normalized_rut,
-      pjud_registry_match = false,
-      identity_verified = false,
-      identity_verified_at = NULL,
-      identity_verification_method = NULL,
-      identity_verification_status = 'pending',
-      pjud_verified = false,
-      verified = false,
-      public_listing_enabled = false,
-      verification_message = NULL,
+      pjud_registry_match = CASE
+        WHEN p.rut_normalized = normalized_rut THEN p.pjud_registry_match
+        ELSE false
+      END,
+      identity_verified = CASE
+        WHEN p.rut_normalized = normalized_rut THEN p.identity_verified
+        ELSE false
+      END,
+      identity_verified_at = CASE
+        WHEN p.rut_normalized = normalized_rut AND p.identity_verified
+          THEN p.identity_verified_at
+        ELSE NULL
+      END,
+      identity_verification_method = CASE
+        WHEN p.rut_normalized = normalized_rut AND p.identity_verified
+          THEN p.identity_verification_method
+        ELSE NULL
+      END,
+      identity_verification_status = CASE
+        WHEN p.rut_normalized = normalized_rut AND p.identity_verified
+          THEN p.identity_verification_status
+        ELSE 'pending'
+      END,
+      pjud_verified = CASE
+        WHEN p.rut_normalized = normalized_rut AND p.identity_verified AND p.pjud_registry_match
+          THEN true
+        ELSE false
+      END,
+      verified = CASE
+        WHEN p.rut_normalized = normalized_rut THEN p.verified
+        ELSE false
+      END,
+      public_listing_enabled = CASE
+        WHEN p.rut_normalized = normalized_rut THEN p.public_listing_enabled
+        ELSE false
+      END,
+      verification_message = CASE
+        WHEN p.rut_normalized = normalized_rut THEN p.verification_message
+        ELSE NULL
+      END,
       updated_at = now()
-  WHERE id = p_user_id;
+  WHERE p.user_id = p_user_id
+     OR (p.id = p_user_id AND NOT EXISTS (
+       SELECT 1 FROM public.profiles AS existing WHERE existing.user_id = p_user_id
+     ));
 
   IF NOT FOUND THEN
     RETURN jsonb_build_object('success', false, 'error', 'PROFILE_NOT_FOUND');
@@ -442,7 +453,10 @@ BEGIN
         ELSE p_message
       END,
       pjud_registry_match = true,
-      public_listing_enabled = true,
+      public_listing_enabled = CASE
+        WHEN p.rut_normalized = normalized_rut THEN p.public_listing_enabled
+        ELSE false
+      END,
       identity_verified = CASE
         WHEN p.rut_normalized = normalized_rut THEN p.identity_verified
         ELSE false
@@ -468,12 +482,15 @@ BEGIN
         ELSE false
       END,
       verified = CASE
-        WHEN p.rut_normalized = normalized_rut AND p.identity_verified
-          THEN true
+        WHEN p.rut_normalized = normalized_rut THEN p.verified
         ELSE false
       END,
       updated_at = now()
-  WHERE p.id = update_profile_verification.user_id
+  WHERE p.user_id = update_profile_verification.user_id
+     OR (p.id = update_profile_verification.user_id AND NOT EXISTS (
+       SELECT 1 FROM public.profiles AS existing
+       WHERE existing.user_id = update_profile_verification.user_id
+     ))
   RETURNING to_jsonb(p.*) INTO result;
 
   IF result IS NULL THEN
@@ -519,10 +536,13 @@ BEGIN
       identity_verification_method = btrim(p_method),
       identity_verification_status = 'verified',
       pjud_verified = p.pjud_registry_match,
-      verified = p.pjud_registry_match,
-      public_listing_enabled = true,
       updated_at = now()
-  WHERE p.id = p_user_id
+  WHERE (
+      p.user_id = p_user_id
+      OR (p.id = p_user_id AND NOT EXISTS (
+        SELECT 1 FROM public.profiles AS existing WHERE existing.user_id = p_user_id
+      ))
+    )
     AND p.pjud_registry_match = true
   RETURNING to_jsonb(p.*) INTO result;
 
@@ -598,6 +618,46 @@ $$;
 
 REVOKE ALL ON FUNCTION public.apply_review_rating(text) FROM PUBLIC, anon, authenticated;
 
+-- Contexto minimo para mostrar el formulario publico de resena sin exponer
+-- la tabla review_tokens ni el perfil privado del cliente.
+CREATE OR REPLACE FUNCTION public.get_review_token_context(p_token text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_data jsonb;
+BEGIN
+  IF p_token IS NULL OR btrim(p_token) = '' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REVIEW_TOKEN_REQUIRED');
+  END IF;
+
+  SELECT jsonb_build_object(
+    'success', true,
+    'data', jsonb_build_object(
+      'lawyer_id', rt.lawyer_id,
+      'lawyer_first_name', p.first_name,
+      'lawyer_last_name', p.last_name,
+      'lawyer_display_name', p.display_name
+    )
+  )
+  INTO v_data
+  FROM public.review_tokens AS rt
+  LEFT JOIN public.profiles AS p ON p.id = rt.lawyer_id
+  WHERE rt.token = btrim(p_token)
+    AND rt.used = false
+    AND rt.expires_at >= now()
+  LIMIT 1;
+
+  IF v_data IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REVIEW_TOKEN_INVALID');
+  END IF;
+
+  RETURN v_data;
+END;
+$$;
+
 -- 10. Envio atomico de resena con token. Valida, consume, inserta y recalcula
 -- dentro de una sola transaccion. FOR UPDATE serializa dos submits concurrentes
 -- del mismo token; el segundo ya no encuentra used = false y no duplica.
@@ -643,6 +703,10 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'REVIEW_LAWYER_REQUIRED');
   END IF;
 
+  IF v_appointment_id IS NULL OR v_appointment_id::text LIKE '00000000%' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REVIEW_APPOINTMENT_REQUIRED');
+  END IF;
+
   UPDATE public.review_tokens
   SET used = true,
       used_at = now()
@@ -661,12 +725,7 @@ BEGIN
   VALUES (
     gen_random_uuid(),
     v_lawyer_id,
-    CASE
-      WHEN v_appointment_id IS NULL
-        OR v_appointment_id::text LIKE '00000000%'
-        THEN NULL
-      ELSE v_appointment_id
-    END,
+    v_appointment_id,
     p_rating,
     NULLIF(btrim(COALESCE(p_comment, '')), ''),
     'approved',
