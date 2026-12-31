@@ -14,6 +14,10 @@ ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.profiles FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.profiles TO authenticated;
+
+-- Restrict authenticated users from reading sensitive Mercado Pago token columns.
+REVOKE SELECT (mercado_pago_access_token, mercado_pago_refresh_token) ON public.profiles FROM authenticated;
+
 GRANT ALL ON TABLE public.profiles TO service_role;
 
 DO $$
@@ -229,11 +233,10 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'INVALID_FIELDS');
   END IF;
 
-  FOREACH v_key, v_value IN jsonb_each(p_fields) LOOP
-    IF NOT (v_key = ANY(v_allowed)) THEN
-      RETURN jsonb_build_object('success', false, 'error', 'FIELD_NOT_ALLOWED', 'field', v_key);
-    END IF;
-  END LOOP;
+  -- Validate that p_fields contains only allowed keys; any disallowed key causes an early error.
+  IF EXISTS(SELECT FROM jsonb_object_keys(p_fields) AS k(key) WHERE NOT k.key = ANY(v_allowed)) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'FIELD_NOT_ALLOWED');
+  END IF;
 
   IF p_fields = '{}'::jsonb THEN
     RETURN jsonb_build_object('success', false, 'error', 'NO_FIELDS');
