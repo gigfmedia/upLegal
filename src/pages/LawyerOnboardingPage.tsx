@@ -48,7 +48,10 @@ export default function LawyerOnboardingPage() {
       return;
     }
     (async () => {
-      const { data } = await supabase.from('profiles').select('*').eq('user_id', user.id).maybeSingle();
+      const { data } = await supabase.from('profiles')
+        .select('id, user_id, role, first_name, last_name, display_name, avatar_url, bio, phone, location, website, specialties, hourly_rate_clp, contact_fee_clp, response_time, satisfaction_rate, languages, availability, available_for_hire, verified, pjud_verified, pjud_registry_match, identity_verified, identity_verified_at, identity_verification_method, identity_verification_status, public_listing_enabled, bar_number, bar_association_number, education, certifications, experience_years, rating, review_count, case_count, university, study_start_year, study_end_year, profile_setup_completed, is_founder, meet_link, has_used_free_consultation, rut, verification_message, terms_accepted_at, terms_version, privacy_acknowledged_at, privacy_version, created_at, updated_at')
+        .eq('user_id', user.id)
+        .maybeSingle();
       setProfile(data || null);
       const metaRole = (user.user_metadata as any)?.role;
       const isLawyer = data?.role === 'lawyer' || metaRole === 'lawyer';

@@ -68,6 +68,10 @@ export default function ReviewPage() {
           title: '¡Gracias por tu reseña!',
           description: 'Tu opinión es muy valiosa para nosotros.',
         });
+        // Evita un segundo envío y vuelve al inicio después de confirmar
+        setTimeout(() => {
+          navigate('/');
+        }, 2000);
       } else {
         toast({
           title: 'Error',

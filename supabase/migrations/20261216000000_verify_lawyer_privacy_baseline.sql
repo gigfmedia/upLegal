@@ -13,10 +13,11 @@ BEGIN;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.profiles FROM PUBLIC, anon, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.profiles TO authenticated;
+-- Remove table-level SELECT for authenticated; grant column‑level SELECT excluding sensitive tokens.
+GRANT INSERT, UPDATE, DELETE ON TABLE public.profiles TO authenticated;
 
--- Restrict authenticated users from reading sensitive Mercado Pago token columns.
-REVOKE SELECT (mercado_pago_access_token, mercado_pago_refresh_token) ON public.profiles FROM authenticated;
+-- Grant SELECT on all non‑sensitive columns for authenticated users (Mercado Pago tokens excluded).
+GRANT SELECT (id, user_id, role, first_name, last_name, display_name, avatar_url, bio, phone, location, website, specialties, hourly_rate_clp, contact_fee_clp, response_time, satisfaction_rate, languages, availability, available_for_hire, verified, pjud_verified, pjud_registry_match, identity_verified, identity_verified_at, identity_verification_method, identity_verification_status, public_listing_enabled, bar_number, bar_association_number, education, certifications, experience_years, rating, review_count, case_count, university, study_start_year, study_end_year, profile_setup_completed, is_founder, meet_link, has_used_free_consultation, rut, verification_message, terms_accepted_at, terms_version, privacy_acknowledged_at, privacy_version, created_at, updated_at) ON public.profiles TO authenticated;
 
 GRANT ALL ON TABLE public.profiles TO service_role;
 
