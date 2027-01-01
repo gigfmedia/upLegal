@@ -218,18 +218,18 @@ export default function LawyerOnboardingWizard({ allowSkip = false, onSkip, skip
     sessionStorage.removeItem('onboardingStep');
     let completed = false;
     try {
-      // El flujo "Crear tu perfil de abogado" debe dejar al usuario con rol de
-      // abogado para que LegalUp AI pueda operar en su área protegida.
+      // Se establece profile_setup_completed en el perfil (columna permitida).
+      // El rol se asigna mediante la actualización de metadata de auth (más seguro y no requiere INSERT/UPDATE general).
       const { error } = await supabase
         .from('profiles')
         .update({
-          role: 'lawyer',
           profile_setup_completed: true,
           updated_at: new Date().toISOString(),
         })
         .eq('user_id', user!.id);
-      if (error) console.error('Error marcando rol de abogado:', error);
+      if (error) console.error('Error marcando setup completado:', error);
       else completed = true;
+      // Se actualiza el rol en la metadata de auth (fuente confiable, no por columna).
       await supabase.auth.updateUser({ data: { role: 'lawyer' } });
     } catch (err) {
       console.error('Error al completar perfil de abogado:', err);

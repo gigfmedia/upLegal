@@ -111,19 +111,21 @@ export default function CompanyRegister() {
       return
     }
 
-    setIsSubmitting(true)
+      setIsSubmitting(true)
     try {
-      // Update profile role to 'company'
-      await supabase.from('profiles').upsert({
-        id: user.id,
-        user_id: user.id,
-        email: form.contactEmail,
-        first_name: form.contactName.split(' ')[0],
-        last_name: form.contactName.split(' ').slice(1).join(' '),
-        display_name: form.contactName,
-        role: 'company',
-        updated_at: new Date().toISOString(),
+      // Update profile with allowed fields (role se asignará después por el backend/servicio administrativo)
+      const { data: profile, error: profileError } = await supabase.rpc('update_my_profile', {
+        p_fields: JSON.stringify({
+          first_name: form.contactName.split(' ')[0] || '',
+          last_name: (form.contactName.split(' ').slice(1).join(' ') || ''),
+          display_name: form.contactName,
+        }),
       })
+
+      if (profileError) {
+        console.error('Error updating profile:', profileError);
+        // Continuamos con el registro aun si el perfil falla, el backend lo gestionará
+      }
 
       // Register company
       const company = await registerCompany({

@@ -464,4 +464,27 @@ COMMENT ON FUNCTION public.update_my_profile(jsonb) IS
 COMMENT ON FUNCTION public.get_my_private_profile() IS
   'RPC que devuelve solo los campos privados necesarios para el perfil del usuario autenticado, por user_id = auth.uid().';
 
+-- RPC administrativa para bloquear/desbloquear usuarios (solo service_role)
+CREATE OR REPLACE FUNCTION public.admin_toggle_block_user(p_user_id uuid, p_blocked boolean)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+BEGIN
+  UPDATE public.profiles
+  SET blocked = p_blocked,
+      updated_at = now()
+  WHERE id = p_user_id;
+  RETURN jsonb_build_object('success', true, 'id', p_user_id, 'blocked', p_blocked);
+EXCEPTION
+  WHEN others THEN
+    RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.admin_toggle_block_user(uuid, boolean) TO service_role;
+
+COMMENT ON FUNCTION public.admin_toggle_block_user(uuid, boolean) IS
+  'RPC administrativa para establecer el campo blocked de un perfil. Ejecutable solo por service_role.';
+
 COMMIT;

@@ -3742,8 +3742,9 @@ export type Database = {
       apply_review_rating: { Args: { p_token: string }; Returns: Json }
       submit_review_with_token: {
         Args: { p_token: string; p_rating: number; p_comment?: string | null }
-        Returns: Json
+        Returns: { success: boolean; error?: string; rating?: number; review_count?: number }
       }
+      get_review_token_context: { Args: { p_token: string }; Returns: { success: boolean; data?: { lawyer_id: string; lawyer_first_name?: string; lawyer_last_name?: string } | null } }
       get_case_delete_eligibility: { Args: { p_case_id: string }; Returns: Json }
       ai_is_lawyer_on_trial: { Args: { p_lawyer_id: string }; Returns: boolean }
       calculate_lawyer_rating: { Args: { lawyer_id: string }; Returns: number }

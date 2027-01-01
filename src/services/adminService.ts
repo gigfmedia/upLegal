@@ -74,29 +74,25 @@ export const adminService = {
 
   async toggleBlockUser(userId: string, blocked: boolean): Promise<{ success?: boolean; error?: string }> {
     try {
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      
-      if (userError || !user) {
-        console.error('Authentication error:', userError);
-        return { error: 'Not authenticated. Please log in again.' };
-      }
-
-      const { data, error } = await supabase
-        .from('profiles')
-        .update({ blocked })
-        .eq('id', userId)
-        .select('id, blocked');
+      const { data, error } = await supabase.rpc('admin_toggle_block_user', {
+        p_user_id: userId,
+        p_blocked: blocked,
+      });
 
       if (error) {
         console.error('Database error:', error);
         return { error: error.message };
       }
 
-      return { success: true };
-    } catch (error) {
-      console.error('Error in adminService.toggleBlockUser:', error);
+      if (data?.success) {
+        return { success: true };
+      }
+
+      return { error: data?.error || 'Failed to update user status' };
+    } catch (err) {
+      console.error('Error in adminService.toggleBlockUser:', err);
       return { 
-        error: error instanceof Error ? error.message : 'Failed to update user status' 
+        error: err instanceof Error ? err.message : 'Failed to update user status'
       };
     }
   }
