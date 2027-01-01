@@ -18,7 +18,7 @@ const safeTrim = (value) => {
   return trimmed.length > 0 ? trimmed : null;
 };
 
-function fixture({ user, profiles, readError }) {
+function fixture({ user, profiles, readError, onUpdate, insertError, onInsert }) {
   const tables = { profiles: profiles.map(p => ({ ...p })) };
   const writes = [];
   const supabase = {
@@ -30,10 +30,11 @@ function fixture({ user, profiles, readError }) {
     },
     from: vi.fn(table => {
       const filters = [];
-      let operation, values;
+      let operation, values, selected = false;
       const builder = {
-        select() { return builder; },
+        select() { selected = true; return builder; },
         eq(key, value) { filters.push(row => row[key] === value); return builder; },
+        is(key, value) { filters.push(row => row[key] === value); return builder; },
         // Soporta el OR de la lectura H3: id.eq.X,user_id.eq.X
         or(expr) {
           const clauses = String(expr).split(',').map(part => {
@@ -50,6 +51,7 @@ function fixture({ user, profiles, readError }) {
           if (readError && !operation) {
             return Promise.resolve({ data: null, error: readError }).then(resolve, reject);
           }
+          if (operation === 'update' && onUpdate) onUpdate(tables);
           let rows = (tables[table] || []).filter(row => filters.every(fn => fn(row)));
           if (operation === 'update') {
             writes.push({ table, operation, values });
@@ -58,11 +60,16 @@ function fixture({ user, profiles, readError }) {
               filters.every(fn => fn(row)) ? { ...row, ...values } : row);
           }
           if (operation === 'insert') {
+            if (onInsert) onInsert(tables);
+            if (insertError) {
+              return Promise.resolve({ data: null, error: insertError }).then(resolve, reject);
+            }
             writes.push({ table, operation, values });
             tables[table].push({ ...values });
             rows = [{ ...values }];
           }
-          return Promise.resolve({ data: rows[0] || null, error: null }).then(resolve, reject);
+          const data = operation && selected ? rows : (rows[0] || null);
+          return Promise.resolve({ data, error: null }).then(resolve, reject);
         },
       };
       return builder;
@@ -74,28 +81,28 @@ function fixture({ user, profiles, readError }) {
 const source = readFileSync(new URL('../../server.mjs', import.meta.url), 'utf8');
 const ast = ts.createSourceFile('server.mjs', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
 
-function loadRoleRoute(context) {
+function loadRoute(path, context) {
   const routes = new Map();
-  const app = { post: (path, ...handlers) => routes.set(`POST ${path}`, handlers) };
+  const app = { post: (routePath, ...handlers) => routes.set(`POST ${routePath}`, handlers) };
   for (const node of ast.statements) {
     const call = ts.isExpressionStatement(node) ? node.expression : null;
     if (!call || !ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)
       || call.expression.expression.getText(ast) !== 'app' || !ts.isStringLiteral(call.arguments[0])) continue;
-    if (call.arguments[0].text !== '/api/profile/role') continue;
+    if (call.arguments[0].text !== path) continue;
     vm.runInNewContext(node.getText(ast), { app, console, ...context });
   }
   return routes;
 }
 
-function setup({ user, profiles, readError }) {
-  const f = fixture({ user, profiles, readError });
+function setup({ user, profiles, readError, onUpdate, insertError, onInsert, path = '/api/profile/role' }) {
+  const f = fixture({ user, profiles, readError, onUpdate, insertError, onInsert });
   const auth = createAuthorization(f);
-  const routes = loadRoleRoute({ ...f, ...auth, isPlatformAdmin, safeTrim });
+  const routes = loadRoute(path, { ...f, ...auth, isPlatformAdmin, safeTrim });
   async function execute(body, authorization = 'Bearer valid') {
     const res = { code: 200, body: undefined, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
     // 'NO_HEADER' simula ausencia total del header (sin default del parámetro).
     const req = { headers: authorization === 'NO_HEADER' ? {} : { authorization }, body };
-    const handlers = routes.get('POST /api/profile/role');
+    const handlers = routes.get(`POST ${path}`);
     expect(handlers, 'route').toBeDefined();
     const dispatch = async i => handlers[i]?.(req, res, () => dispatch(i + 1));
     await dispatch(0);
@@ -280,5 +287,105 @@ describe('POST /api/profile/role — validación y persistencia', () => {
     expect(row).not.toHaveProperty('verified');
     expect(row).not.toHaveProperty('pjud_verified');
     expect(row.rut ?? null).toBeNull();
+  });
+
+  it('concurrencia: si el rol cambió antes del UPDATE condicional responde 409 sin sobrescribir', async () => {
+    const s = setup({
+      user: baseUser(),
+      profiles: [{ id: USER, user_id: USER, role: 'client' }],
+      onUpdate: tables => { tables.profiles[0].role = 'lawyer'; },
+    });
+    const { res, tables } = await s.execute({ role: 'lawyer' });
+    expect(res.code).toBe(409);
+    expect(res.body.code).toBe('ROLE_CONFLICT');
+    expect(tables.profiles[0].role).toBe('lawyer');
+  });
+
+  it('concurrencia: carrera de INSERT 23505 con mismo rol responde idempotente', async () => {
+    const s = setup({
+      user: baseUser(),
+      profiles: [],
+      insertError: { code: '23505' },
+      onInsert: tables => { tables.profiles.push({ id: USER, user_id: USER, role: 'lawyer' }); },
+    });
+    const { res, tables } = await s.execute({ role: 'lawyer' });
+    expect(res.code).toBe(200);
+    expect(res.body).toMatchObject({ success: true, already: true, role: 'lawyer' });
+    expect(tables.profiles).toHaveLength(1);
+  });
+
+  it('concurrencia: carrera de INSERT 23505 con rol distinto responde 409', async () => {
+    const s = setup({
+      user: baseUser(),
+      profiles: [],
+      insertError: { code: '23505' },
+      onInsert: tables => { tables.profiles.push({ id: USER, user_id: USER, role: 'company' }); },
+    });
+    const { res, tables } = await s.execute({ role: 'lawyer' });
+    expect(res.code).toBe(409);
+    expect(res.body.code).toBe('ROLE_CONFLICT');
+    expect(tables.profiles[0].role).toBe('company');
+  });
+});
+
+describe('POST /api/profile/company-role — concurrencia', () => {
+  it('actualiza a company con nombres solo si el rol previo no cambió', async () => {
+    const s = setup({
+      user: baseUser(),
+      profiles: [{ id: USER, user_id: USER, role: 'client', display_name: 'Antiguo' }],
+      path: '/api/profile/company-role',
+    });
+    const { res, tables } = await s.execute({
+      first_name: 'Ana',
+      last_name: 'Empresa',
+      display_name: 'Ana Empresa',
+    });
+    expect(res.code).toBe(200);
+    expect(res.body).toMatchObject({ success: true, role: 'company' });
+    expect(tables.profiles[0]).toMatchObject({
+      role: 'company',
+      first_name: 'Ana',
+      last_name: 'Empresa',
+      display_name: 'Ana Empresa',
+    });
+  });
+
+  it('no degrada lawyer a company', async () => {
+    const s = setup({
+      user: baseUser(),
+      profiles: [{ id: USER, user_id: USER, role: 'lawyer' }],
+      path: '/api/profile/company-role',
+    });
+    const { res, tables, writes } = await s.execute({ display_name: 'Empresa' });
+    expect(res.code).toBe(409);
+    expect(tables.profiles[0].role).toBe('lawyer');
+    expect(writes).toEqual([]);
+  });
+
+  it('concurrencia: si otro flujo cambió el rol antes del UPDATE responde 409 sin sobrescribir', async () => {
+    const s = setup({
+      user: baseUser(),
+      profiles: [{ id: USER, user_id: USER, role: 'client', display_name: 'Antiguo' }],
+      onUpdate: tables => { tables.profiles[0].role = 'lawyer'; },
+      path: '/api/profile/company-role',
+    });
+    const { res, tables } = await s.execute({ display_name: 'Empresa' });
+    expect(res.code).toBe(409);
+    expect(res.body.code).toBe('ROLE_CONFLICT');
+    expect(tables.profiles[0]).toMatchObject({ role: 'lawyer', display_name: 'Antiguo' });
+  });
+
+  it('concurrencia: carrera de INSERT 23505 responde 409 sin duplicar', async () => {
+    const s = setup({
+      user: baseUser(),
+      profiles: [],
+      insertError: { code: '23505' },
+      onInsert: tables => { tables.profiles.push({ id: USER, user_id: USER, role: 'company' }); },
+      path: '/api/profile/company-role',
+    });
+    const { res, tables } = await s.execute({ display_name: 'Empresa' });
+    expect(res.code).toBe(409);
+    expect(res.body.code).toBe('ROLE_CONFLICT');
+    expect(tables.profiles).toHaveLength(1);
   });
 });

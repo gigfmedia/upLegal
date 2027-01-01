@@ -14,16 +14,60 @@ serve(async (req) => {
   }
 
   try {
-    const { email, lawyerName, lawyerId } = await req.json()
+    const body = await req.json()
+    const { email, lawyerName, lawyerId, appointmentId: requestedAppointmentId } = body || {}
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
+    const normalizedLawyerId = typeof lawyerId === 'string' ? lawyerId.trim() : ''
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-    if (!email || !lawyerName) {
-      throw new Error('Email y nombre del abogado son requeridos')
+    if (!normalizedEmail || !normalizedLawyerId || !uuidPattern.test(normalizedLawyerId)) {
+      throw Object.assign(new Error('Email y lawyerId válido son requeridos'), { status: 400 })
+    }
+    if (requestedAppointmentId && !uuidPattern.test(String(requestedAppointmentId).trim())) {
+      throw Object.assign(new Error('appointmentId inválido'), { status: 400 })
     }
 
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     )
+
+    const { data: lawyerData, error: lawyerError } = await supabaseClient
+      .from('profiles')
+      .select('id, user_id, first_name, last_name, display_name')
+      .or(`id.eq.${normalizedLawyerId},user_id.eq.${normalizedLawyerId}`)
+      .maybeSingle()
+
+    if (lawyerError) throw lawyerError
+    if (!lawyerData?.id) {
+      throw Object.assign(new Error('No se encontró información del abogado'), { status: 404 })
+    }
+
+    const resolvedLawyerName = String(lawyerName || '').trim() ||
+      [lawyerData.first_name, lawyerData.last_name].filter(Boolean).join(' ').trim() ||
+      String(lawyerData.display_name || '').trim()
+    if (!resolvedLawyerName) {
+      throw Object.assign(new Error('No se encontró el nombre del abogado'), { status: 400 })
+    }
+
+    const lawyerIds = [...new Set([normalizedLawyerId, lawyerData.id, lawyerData.user_id].filter(Boolean).map(String))]
+    let appointmentQuery = supabaseClient
+      .from('appointments')
+      .select('id, email, name')
+      .eq('email', normalizedEmail)
+      .in('lawyer_id', lawyerIds)
+    if (requestedAppointmentId) {
+      appointmentQuery = appointmentQuery.eq('id', String(requestedAppointmentId).trim())
+    }
+    const { data: appointmentRows, error: appointmentError } = await appointmentQuery
+      .order('created_at', { ascending: false })
+      .limit(1)
+
+    if (appointmentError) throw appointmentError
+    const appointment = Array.isArray(appointmentRows) ? appointmentRows[0] : null
+    if (!appointment?.id) {
+      throw Object.assign(new Error('No se encontraron citas para este cliente y abogado'), { status: 404 })
+    }
 
     const resend = new Resend(Deno.env.get('RESEND_API_KEY'))
 
@@ -32,20 +76,12 @@ serve(async (req) => {
     const expiresAt = new Date()
     expiresAt.setDate(expiresAt.getDate() + 7)
 
-    // Buscar una cita existente para usar como referencia
-    const { data: existingAppointment } = await supabaseClient
-      .from('appointments')
-      .select('id')
-      .limit(1)
-      .single()
-
-    const appointmentId = existingAppointment?.id || '00000000-0000-0000-0000-000000000000' // fallback UUID
-
     // Guardar el token en la base de datos
     const { error: tokenError } = await supabaseClient
       .from('review_tokens')
       .insert({
-        appointment_id: appointmentId,
+        appointment_id: appointment.id,
+        lawyer_id: lawyerData.id,
         token: reviewToken,
         expires_at: expiresAt.toISOString(),
         used: false
@@ -56,12 +92,12 @@ serve(async (req) => {
     const reviewUrl = `https://legalup.cl/review?token=${reviewToken}`
     
     // Extraer el primer nombre del email
-    const clientFirstName = email.split('@')[0].split('.')[0] || 'Cliente'
+    const clientFirstName = normalizedEmail.split('@')[0].split('.')[0] || 'Cliente'
 
     await resend.emails.send({
       from: 'LegalUp <hola@legalup.cl>',
       reply_to: 'hola@legalup.cl',
-      to: email,
+      to: normalizedEmail,
       subject: '¿Cómo fue tu experiencia con el abogado?',
       html: `
       <!DOCTYPE html>
@@ -82,7 +118,7 @@ serve(async (req) => {
           <div style="background-color: #ffffff; padding: 30px; border-radius: 4px; border: 1px solid #e2e8f0;">
             <h1 style="color: #101820; margin: 0 0 20px 0; font-size: 22px;">¡Escribe una reseña!</h1>
             <p style="color: #475569; line-height: 1.6; font-size: 16px;">Hola ${clientFirstName},</p>
-            <p style="color: #475569; line-height: 1.6;">Esperamos que tu cita con el abogado <strong>${lawyerName}</strong> haya sido de gran ayuda.</p>
+            <p style="color: #475569; line-height: 1.6;">Esperamos que tu cita con el abogado <strong>${resolvedLawyerName}</strong> haya sido de gran ayuda.</p>
             <p style="color: #475569; line-height: 1.6;">Tu opinión es fundamental para nosotros y para otros usuarios que buscan asesoría legal de calidad.</p>
             <div style="text-align: center; margin: 30px 0;">
               <a href="${reviewUrl}" style="background-color: #101820; color: white; padding: 12px 25px; text-decoration: none; border-radius: 6px; font-weight: bold;">
@@ -108,7 +144,9 @@ serve(async (req) => {
     return new Response(
       JSON.stringify({ 
         success: true,
-        email,
+        email: normalizedEmail,
+        lawyerId: lawyerData.id,
+        appointmentId: appointment.id,
         reviewUrl,
         message: 'Email de reseña enviado correctamente'
       }),
@@ -116,10 +154,11 @@ serve(async (req) => {
     )
 
   } catch (error) {
+    const status = typeof error?.status === 'number' ? error.status : 500
     console.error('Error:', error)
     return new Response(
-      JSON.stringify({ error: error.message }),
-      { status: 500, headers: { ...corsHeaders } }
+      JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
+      { status, headers: { ...corsHeaders } }
     )
   }
 })

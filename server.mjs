@@ -860,15 +860,26 @@ app.post('/api/profile/role', requireAuthentication, async (req, res) => {
     if (existing) {
       // Solo role + updated_at: preserva nombres, verificación y resto intactos.
       // Se actualiza por PK de la fila encontrada (preciso aunque id≠user_id).
-      const { error: updateError } = await supabase
+      const previousRole = existing.role ?? null;
+      let updateQuery = supabase
         .from('profiles')
         .update({ role, updated_at: timestamp })
         .eq('id', existing.id);
+      updateQuery = previousRole === null
+        ? updateQuery.is('role', null)
+        : updateQuery.eq('role', previousRole);
+      const { data: updatedRows, error: updateError } = await updateQuery.select('id');
 
       if (updateError) {
         console.error('Error updating role from service:', updateError);
         return res.status(500).json({
           error: 'No se pudo guardar tu selección. Intenta nuevamente.'
+        });
+      }
+      if (!updatedRows || updatedRows.length === 0) {
+        return res.status(409).json({
+          code: 'ROLE_CONFLICT',
+          error: 'Tu rol cambió mientras guardábamos tu selección. Recarga e intenta nuevamente.'
         });
       }
     } else {
@@ -898,6 +909,20 @@ app.post('/api/profile/role', requireAuthentication, async (req, res) => {
         });
 
       if (insertError) {
+        if (insertError.code === '23505') {
+          const { data: racedProfile, error: raceReadError } = await supabase
+            .from('profiles')
+            .select('id, role')
+            .or(`id.eq.${userId},user_id.eq.${userId}`)
+            .maybeSingle();
+          if (!raceReadError && racedProfile && String(racedProfile.role || '').trim().toLowerCase() === role) {
+            return res.json({ success: true, already: true, role });
+          }
+          return res.status(409).json({
+            code: 'ROLE_CONFLICT',
+            error: 'Tu rol cambió mientras guardábamos tu selección. Recarga e intenta nuevamente.'
+          });
+        }
         console.error('Error inserting role from service:', insertError);
         return res.status(500).json({
           error: 'No se pudo guardar tu selección. Intenta nuevamente.'
@@ -969,15 +994,26 @@ app.post('/api/profile/company-role', requireAuthentication, async (req, res) =>
       if (lastName !== null) patch.last_name = lastName;
       if (resolvedDisplayName !== null) patch.display_name = resolvedDisplayName;
 
-      const { error: updateError } = await supabase
+      const previousRole = existing.role ?? null;
+      let updateQuery = supabase
         .from('profiles')
         .update(patch)
         .eq('id', existing.id);
+      updateQuery = previousRole === null
+        ? updateQuery.is('role', null)
+        : updateQuery.eq('role', previousRole);
+      const { data: updatedRows, error: updateError } = await updateQuery.select('id');
 
       if (updateError) {
         console.error('Error updating company profile role:', updateError);
         return res.status(500).json({
           error: 'No se pudo guardar tu perfil de empresa. Intenta nuevamente.'
+        });
+      }
+      if (!updatedRows || updatedRows.length === 0) {
+        return res.status(409).json({
+          code: 'ROLE_CONFLICT',
+          error: 'Tu rol cambió mientras guardábamos tu registro. Recarga e intenta nuevamente.'
         });
       }
 
@@ -1006,6 +1042,12 @@ app.post('/api/profile/company-role', requireAuthentication, async (req, res) =>
       });
 
     if (insertError) {
+      if (insertError.code === '23505') {
+        return res.status(409).json({
+          code: 'ROLE_CONFLICT',
+          error: 'Tu rol cambió mientras guardábamos tu registro. Recarga e intenta nuevamente.'
+        });
+      }
       console.error('Error inserting company profile role:', insertError);
       return res.status(500).json({
         error: 'No se pudo guardar tu perfil de empresa. Intenta nuevamente.'

@@ -11,7 +11,6 @@ import { Separator } from '@/components/ui/separator'
 import { useAuth } from '@/contexts/AuthContext'
 import { registerCompany } from '@/services/empresaService'
 import { persistCompanyProfileRole } from '@/lib/profileRoleApi'
-import { supabase } from '@/lib/supabaseClient'
 import { Building2, ArrowLeft, Check, Scale } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -119,25 +118,6 @@ export default function CompanyRegister() {
       const firstName = nameParts[0] || ''
       const lastName = nameParts.slice(1).join(' ')
       const displayName = contactName
-
-      const { data: profile, error: profileError } = await supabase.rpc('update_my_profile', {
-        p_fields: {
-          first_name: firstName,
-          last_name: lastName,
-          display_name: displayName,
-        },
-      })
-
-      if (profileError) {
-        console.error('Error updating profile:', profileError)
-        toast.error('No se pudo actualizar tu perfil. Intenta de nuevo.')
-        return
-      }
-      if (!profile?.success && profile?.error !== 'PROFILE_NOT_FOUND') {
-        console.error('Profile update rejected:', profile)
-        toast.error('No se pudo actualizar tu perfil. Intenta de nuevo.')
-        return
-      }
 
       try {
         const roleResult = await persistCompanyProfileRole({

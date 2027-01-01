@@ -263,7 +263,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             phone: null,
             location: null,
             website: null,
-            specialties: userData.role,
           },
         });
 

@@ -91,7 +91,7 @@ export default function AuthCallback() {
         // Lawyer onboarding gate: only after email verification (respeta >=70% como satisfecho)
           const { data: profile } = await supabase
             .from('profiles')
-            .select('id, user_id, role, profile_setup_completed, first_name, last_name, display_name, avatar_url, bio, phone, location, specialties, experience_years, hourly_rate_clp, languages, education, university, rut, bar_association_number, meet_link, updated_at')
+            .select('id, user_id, role, profile_setup_completed, first_name, last_name, display_name, avatar_url, bio, phone, location, specialties, experience_years, hourly_rate_clp, languages, education, university, rut, bar_association_number, meet_link, terms_accepted_at, privacy_acknowledged_at, terms_version, privacy_version, updated_at')
             .eq('user_id', user.id)
             .maybeSingle();
 
