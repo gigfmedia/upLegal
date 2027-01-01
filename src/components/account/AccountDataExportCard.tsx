@@ -54,7 +54,7 @@ export function AccountDataExportCard({ compact = false }: Props) {
       if (user) {
         const { data, error } = await supabase
           .from('profiles')
-          .select('*')
+          .select('id, user_id, email, role, first_name, last_name, display_name, avatar_url, phone, location, website, bio, specialties, languages, experience_years, hourly_rate_clp, contact_fee_clp, education, university, study_start_year, study_end_year, certifications, bar_number, bar_association_number, rut, pjud_verified, pjud_registry_match, identity_verified, identity_verification_status, availability, available_for_hire, meet_link, profile_setup_completed, blocked, verified, rating, review_count, case_count, is_founder, created_at, updated_at')
           .eq('id', user.id)
           .single();
 

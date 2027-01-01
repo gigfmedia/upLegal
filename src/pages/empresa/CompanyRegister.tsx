@@ -10,6 +10,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Separator } from '@/components/ui/separator'
 import { useAuth } from '@/contexts/AuthContext'
 import { registerCompany } from '@/services/empresaService'
+import { persistCompanyProfileRole } from '@/lib/profileRoleApi'
 import { supabase } from '@/lib/supabaseClient'
 import { Building2, ArrowLeft, Check, Scale } from 'lucide-react'
 import { toast } from 'sonner'
@@ -113,18 +114,44 @@ export default function CompanyRegister() {
 
       setIsSubmitting(true)
     try {
-      // Update profile with allowed fields (role se asignará después por el backend/servicio administrativo)
+      const contactName = form.contactName.trim()
+      const nameParts = contactName.split(/\s+/).filter(Boolean)
+      const firstName = nameParts[0] || ''
+      const lastName = nameParts.slice(1).join(' ')
+      const displayName = contactName
+
       const { data: profile, error: profileError } = await supabase.rpc('update_my_profile', {
-        p_fields: JSON.stringify({
-          first_name: form.contactName.split(' ')[0] || '',
-          last_name: (form.contactName.split(' ').slice(1).join(' ') || ''),
-          display_name: form.contactName,
-        }),
+        p_fields: {
+          first_name: firstName,
+          last_name: lastName,
+          display_name: displayName,
+        },
       })
 
       if (profileError) {
-        console.error('Error updating profile:', profileError);
-        // Continuamos con el registro aun si el perfil falla, el backend lo gestionará
+        console.error('Error updating profile:', profileError)
+        toast.error('No se pudo actualizar tu perfil. Intenta de nuevo.')
+        return
+      }
+      if (!profile?.success && profile?.error !== 'PROFILE_NOT_FOUND') {
+        console.error('Profile update rejected:', profile)
+        toast.error('No se pudo actualizar tu perfil. Intenta de nuevo.')
+        return
+      }
+
+      try {
+        const roleResult = await persistCompanyProfileRole({
+          first_name: firstName,
+          last_name: lastName,
+          display_name: displayName,
+        })
+        if (roleResult?.success !== true || roleResult?.role !== 'company') {
+          throw new Error('No se pudo confirmar el rol de empresa.')
+        }
+      } catch (roleError) {
+        console.error('Error assigning company role:', roleError)
+        toast.error(roleError instanceof Error ? roleError.message : 'No se pudo actualizar tu perfil de empresa.')
+        return
       }
 
       // Register company

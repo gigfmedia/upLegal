@@ -13,8 +13,10 @@ BEGIN;
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.profiles FROM PUBLIC, anon, authenticated;
--- authenticated can only read the non‑sensitive columns (Mercado Pago tokens excluded)
-GRANT SELECT (id, user_id, role, first_name, last_name, display_name, avatar_url, bio, phone, location, website, specialties, hourly_rate_clp, contact_fee_clp, response_time, satisfaction_rate, languages, availability, available_for_hire, verified, pjud_verified, pjud_registry_match, identity_verified, identity_verified_at, identity_verification_method, identity_verification_status, public_listing_enabled, bar_number, bar_association_number, education, certifications, experience_years, rating, review_count, case_count, university, study_start_year, study_end_year, profile_setup_completed, is_founder, meet_link, has_used_free_consultation, rut, verification_message, terms_accepted_at, terms_version, privacy_acknowledged_at, privacy_version, created_at, updated_at) ON public.profiles TO authenticated;
+-- authenticated can only read the non‑sensitive columns (Mercado Pago tokens excluded).
+-- email/blocked son de solo lectura para que las vistas admin bajo RLS
+-- (propia fila o security_platform_admin()) sigan funcionando.
+GRANT SELECT (id, user_id, email, blocked, role, first_name, last_name, display_name, avatar_url, bio, phone, location, website, specialties, hourly_rate_clp, contact_fee_clp, response_time, satisfaction_rate, languages, availability, available_for_hire, verified, pjud_verified, pjud_registry_match, identity_verified, identity_verified_at, identity_verification_method, identity_verification_status, public_listing_enabled, bar_number, bar_association_number, education, certifications, experience_years, rating, review_count, case_count, university, study_start_year, study_end_year, profile_setup_completed, is_founder, meet_link, has_used_free_consultation, rut, verification_message, terms_accepted_at, terms_version, privacy_acknowledged_at, privacy_version, created_at, updated_at) ON public.profiles TO authenticated;
 -- authenticated may UPDATE his own row, but only on the same non‑sensitive columns; INSERT and DELETE are disallowed (handled by RLS policies)
 GRANT UPDATE (id, user_id, role, first_name, last_name, display_name, avatar_url, bio, phone, location, website, specialties, hourly_rate_clp, contact_fee_clp, response_time, satisfaction_rate, languages, availability, available_for_hire, verified, pjud_verified, pjud_registry_match, identity_verified, identity_verified_at, identity_verification_method, identity_verification_status, public_listing_enabled, bar_number, bar_association_number, education, certifications, experience_years, rating, review_count, case_count, university, study_start_year, study_end_year, profile_setup_completed, is_founder, meet_link, has_used_free_consultation, rut, verification_message, terms_accepted_at, terms_version, privacy_acknowledged_at, privacy_version, created_at, updated_at) ON public.profiles TO authenticated;
 GRANT ALL ON TABLE public.profiles TO service_role;
@@ -241,6 +243,17 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'NO_FIELDS');
   END IF;
 
+  -- Validate types before any UPDATE: a normal RETURN does not roll back
+  -- writes already executed in this function.
+  IF p_fields ? 'specialties'
+     AND COALESCE(jsonb_typeof(p_fields->'specialties'), 'null') NOT IN ('array', 'string', 'null') THEN
+    RETURN jsonb_build_object('success', false, 'error', 'INVALID_FIELD_VALUE', 'field', 'specialties');
+  END IF;
+  IF p_fields ? 'languages'
+     AND COALESCE(jsonb_typeof(p_fields->'languages'), 'null') NOT IN ('array', 'string', 'null') THEN
+    RETURN jsonb_build_object('success', false, 'error', 'INVALID_FIELD_VALUE', 'field', 'languages');
+  END IF;
+
   IF p_fields ? 'first_name' THEN
     UPDATE public.profiles SET first_name = p_fields->>'first_name', updated_at = now() WHERE user_id = v_user;
     v_updated := FOUND OR v_updated;
@@ -432,6 +445,117 @@ EXCEPTION
 END;
 $$;
 
+-- 5b. Envio atomico de resena con token + serializacion por abogado.
+--     Bloquea la fila del abogado con FOR NO KEY UPDATE antes de recalcular
+--     el agregado para que dos resenas concurrentes del mismo abogado no
+--     guarden un review_count/rating obsoleto. No usar FOR UPDATE: el INSERT
+--     en reviews ya toma FOR KEY SHARE por la FK y podria deadlockear.
+CREATE OR REPLACE FUNCTION public.submit_review_with_token(
+  p_token text,
+  p_rating integer,
+  p_comment text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_token_id uuid;
+  v_lawyer_id uuid;
+  v_appointment_id uuid;
+  v_review_id uuid;
+  v_rating numeric;
+  v_review_count integer;
+BEGIN
+  IF p_token IS NULL OR btrim(p_token) = '' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REVIEW_TOKEN_REQUIRED');
+  END IF;
+
+  IF p_rating IS NULL OR p_rating < 1 OR p_rating > 5 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REVIEW_RATING_INVALID');
+  END IF;
+
+  SELECT rt.id, rt.lawyer_id, rt.appointment_id
+  INTO v_token_id, v_lawyer_id, v_appointment_id
+  FROM public.review_tokens AS rt
+  WHERE rt.token = btrim(p_token)
+    AND rt.used = false
+    AND rt.expires_at >= now()
+  FOR UPDATE;
+
+  IF v_token_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REVIEW_TOKEN_INVALID');
+  END IF;
+
+  IF v_lawyer_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REVIEW_LAWYER_REQUIRED');
+  END IF;
+
+  IF v_appointment_id IS NULL OR v_appointment_id::text LIKE '00000000%' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REVIEW_APPOINTMENT_REQUIRED');
+  END IF;
+
+  UPDATE public.review_tokens
+  SET used = true,
+      used_at = now()
+  WHERE id = v_token_id;
+
+  INSERT INTO public.reviews (
+    id,
+    lawyer_id,
+    appointment_id,
+    rating,
+    comment,
+    status,
+    created_at,
+    updated_at
+  )
+  VALUES (
+    gen_random_uuid(),
+    v_lawyer_id,
+    v_appointment_id,
+    p_rating,
+    NULLIF(btrim(COALESCE(p_comment, '')), ''),
+    'approved',
+    now(),
+    now()
+  )
+  RETURNING id INTO v_review_id;
+
+  PERFORM 1
+  FROM public.profiles AS p
+  WHERE p.id = v_lawyer_id
+  FOR NO KEY UPDATE;
+
+  SELECT COALESCE(ROUND(AVG(r.rating)::numeric, 1), 0), COUNT(*)::integer
+  INTO v_rating, v_review_count
+  FROM public.reviews AS r
+  WHERE r.lawyer_id = v_lawyer_id
+    AND r.status = 'approved';
+
+  UPDATE public.profiles
+  SET rating = v_rating,
+      review_count = v_review_count,
+      updated_at = now()
+  WHERE id = v_lawyer_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PROFILE_NOT_FOUND' USING ERRCODE = 'P0001';
+  END IF;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'review_id', v_review_id,
+    'rating', v_rating,
+    'review_count', v_review_count
+  );
+EXCEPTION
+  WHEN unique_violation THEN
+    RETURN jsonb_build_object('success', false, 'error', 'REVIEW_ALREADY_SUBMITTED');
+END;
+$$;
+
 -- 6. Permisos de RPC. Las operaciones sensibles quedan solo para service_role o
 --    para las RPC que derivan el propietario desde auth.uid().
 REVOKE ALL ON FUNCTION public.update_my_profile(jsonb) FROM PUBLIC, anon;
@@ -469,12 +593,27 @@ CREATE OR REPLACE FUNCTION public.admin_toggle_block_user(p_user_id uuid, p_bloc
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = ''
 AS $$
 BEGIN
+  IF COALESCE(auth.role(), '') IS DISTINCT FROM 'service_role'
+     AND NOT public.security_platform_admin() THEN
+    RETURN jsonb_build_object('success', false, 'error', 'FORBIDDEN');
+  END IF;
+
+  IF p_user_id IS NULL OR p_blocked IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'INVALID_FIELDS');
+  END IF;
+
   UPDATE public.profiles
   SET blocked = p_blocked,
       updated_at = now()
   WHERE id = p_user_id;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'error', 'NOT_FOUND');
+  END IF;
+
   RETURN jsonb_build_object('success', true, 'id', p_user_id, 'blocked', p_blocked);
 EXCEPTION
   WHEN others THEN
@@ -482,6 +621,8 @@ EXCEPTION
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.admin_toggle_block_user(uuid, boolean)
+  FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_toggle_block_user(uuid, boolean) TO service_role;
 
 COMMENT ON FUNCTION public.admin_toggle_block_user(uuid, boolean) IS

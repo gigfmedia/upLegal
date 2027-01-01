@@ -1,5 +1,19 @@
 import { supabase } from '@/lib/supabaseClient';
 
+function resolveApiBaseUrl() {
+  const envBase = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (envBase) {
+    return envBase.replace(/\/$/, '');
+  }
+  if (typeof window !== 'undefined') {
+    if (window.location.hostname === 'localhost') {
+      return 'http://localhost:3001';
+    }
+    return window.location.origin.replace(/\/$/, '');
+  }
+  return '';
+}
+
 export const adminService = {
   async deleteUser(userId: string): Promise<{ success?: boolean; error?: string }> {
     try {
@@ -54,7 +68,7 @@ export const adminService = {
 
       const { data, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select('id, user_id, email, role, first_name, last_name, display_name, avatar_url, blocked, verified, pjud_verified, created_at, updated_at')
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -74,16 +88,24 @@ export const adminService = {
 
   async toggleBlockUser(userId: string, blocked: boolean): Promise<{ success?: boolean; error?: string }> {
     try {
-      const { data, error } = await supabase.rpc('admin_toggle_block_user', {
-        p_user_id: userId,
-        p_blocked: blocked,
-      });
-
-      if (error) {
-        console.error('Database error:', error);
-        return { error: error.message };
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session?.access_token) {
+        return { error: 'Not authenticated. Please log in again.' };
       }
 
+      const response = await fetch(`${resolveApiBaseUrl()}/api/admin/toggle-block-user`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ userId, blocked }),
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        return { error: data?.error || 'Failed to update user status' };
+      }
       if (data?.success) {
         return { success: true };
       }

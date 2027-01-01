@@ -105,7 +105,7 @@ export const useAuthState = (): AuthState => {
         // Try to fetch profile via private RPC (auth.uid()-scoped)
         try {
           const { data, error } = await supabase.rpc('get_my_private_profile');
-          profileData = data;
+          profileData = data as unknown as PrivateProfile | null;
           profileRPCError = error;
         } catch (e) {
           profileRPCError = e;

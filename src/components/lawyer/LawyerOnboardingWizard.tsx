@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { useToast } from '@/hooks/use-toast';
 import { verifyLawyer } from '@/api/verifyLawyer';
 import { captureOnboardingCompleted } from '@/lib/proAnalytics';
+import { persistProfileRole } from '@/lib/profileRoleApi';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -77,7 +78,7 @@ export default function LawyerOnboardingWizard({ allowSkip = false, onSkip, skip
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('*')
+          .select('id, user_id, first_name, last_name, phone, location, avatar_url, bio, specialties, experience_years, hourly_rate_clp, languages, education, university, study_start_year, study_end_year, certifications, bar_association_number, rut, pjud_verified')
           .eq('user_id', user.id)
           .single();
 
@@ -218,8 +219,11 @@ export default function LawyerOnboardingWizard({ allowSkip = false, onSkip, skip
     sessionStorage.removeItem('onboardingStep');
     let completed = false;
     try {
-      // Se establece profile_setup_completed en el perfil (columna permitida).
-      // El rol se asigna mediante la actualización de metadata de auth (más seguro y no requiere INSERT/UPDATE general).
+      const roleResult = await persistProfileRole('lawyer');
+      if (roleResult?.success !== true || roleResult?.role !== 'lawyer') {
+        throw new Error('No se pudo confirmar tu rol de abogado.');
+      }
+
       const { error } = await supabase
         .from('profiles')
         .update({
@@ -227,12 +231,19 @@ export default function LawyerOnboardingWizard({ allowSkip = false, onSkip, skip
           updated_at: new Date().toISOString(),
         })
         .eq('user_id', user!.id);
-      if (error) console.error('Error marcando setup completado:', error);
-      else completed = true;
-      // Se actualiza el rol en la metadata de auth (fuente confiable, no por columna).
-      await supabase.auth.updateUser({ data: { role: 'lawyer' } });
+      if (error) {
+        console.error('Error marcando setup completado:', error);
+        throw error;
+      }
+      completed = true;
     } catch (err) {
       console.error('Error al completar perfil de abogado:', err);
+      toast({
+        title: 'Error',
+        description: 'No se pudo completar tu perfil de abogado. Inténtalo de nuevo.',
+        variant: 'destructive',
+      });
+      return;
     }
     // FASE 1E: onboarding completado = criterio real del producto
     // (profile_setup_completed persistido). Solo tras éxito.

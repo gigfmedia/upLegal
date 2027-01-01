@@ -914,6 +914,113 @@ app.post('/api/profile/role', requireAuthentication, async (req, res) => {
   }
 });
 
+// Registro de empresa: transición controlada a company con service_role.
+// Nunca permite admin/superadmin ni degradar una cuenta lawyer; actualiza
+// los campos de contacto permitidos y crea fila mínima si aún no existe.
+app.post('/api/profile/company-role', requireAuthentication, async (req, res) => {
+  try {
+    if (isPlatformAdmin(req.authUser)) {
+      return res.status(403).json({
+        error: 'Las cuentas administrativas no usan esta selección.'
+      });
+    }
+
+    const userId = req.authUser.id;
+    const body = req.body || {};
+    const firstName = typeof body.first_name === 'string' ? safeTrim(body.first_name) : null;
+    const lastName = typeof body.last_name === 'string' ? safeTrim(body.last_name) : null;
+    const displayNameInput = typeof body.display_name === 'string' ? safeTrim(body.display_name) : null;
+
+    const { data: existing, error: readError } = await supabase
+      .from('profiles')
+      .select('id, role, first_name, last_name, display_name')
+      .or(`id.eq.${userId},user_id.eq.${userId}`)
+      .maybeSingle();
+
+    if (readError) {
+      console.error('Error reading profile for company role:', readError);
+      return res.status(500).json({
+        error: 'No se pudo leer tu perfil. Intenta nuevamente.'
+      });
+    }
+
+    const current = String(existing?.role || '').trim().toLowerCase();
+    if (['admin', 'superadmin'].includes(current)) {
+      return res.status(403).json({
+        error: 'Tu cuenta tiene un rol especial que no se puede modificar aquí.'
+      });
+    }
+    if (current === 'lawyer') {
+      return res.status(409).json({
+        error: 'Esta cuenta ya está registrada como abogado.'
+      });
+    }
+
+    const timestamp = new Date().toISOString();
+    const resolvedFirstName = firstName ?? (typeof existing?.first_name === 'string' ? existing.first_name : null);
+    const resolvedLastName = lastName ?? (typeof existing?.last_name === 'string' ? existing.last_name : null);
+    const resolvedDisplayName = displayNameInput ||
+      [resolvedFirstName, resolvedLastName].filter(Boolean).join(' ') ||
+      null;
+
+    if (existing) {
+      const patch = { role: 'company', updated_at: timestamp };
+      if (firstName !== null) patch.first_name = firstName;
+      if (lastName !== null) patch.last_name = lastName;
+      if (resolvedDisplayName !== null) patch.display_name = resolvedDisplayName;
+
+      const { error: updateError } = await supabase
+        .from('profiles')
+        .update(patch)
+        .eq('id', existing.id);
+
+      if (updateError) {
+        console.error('Error updating company profile role:', updateError);
+        return res.status(500).json({
+          error: 'No se pudo guardar tu perfil de empresa. Intenta nuevamente.'
+        });
+      }
+
+      return res.json({
+        success: true,
+        already: current === 'company',
+        role: 'company'
+      });
+    }
+
+    const normalizedEmail = String(req.authUser.email || '').toLowerCase().trim();
+    const { error: insertError } = await supabase
+      .from('profiles')
+      .insert({
+        id: userId,
+        user_id: userId,
+        email: normalizedEmail || null,
+        first_name: resolvedFirstName,
+        last_name: resolvedLastName,
+        display_name: resolvedDisplayName ||
+          (normalizedEmail ? normalizedEmail.split('@')[0] : 'Empresa'),
+        role: 'company',
+        has_used_free_consultation: false,
+        created_at: timestamp,
+        updated_at: timestamp
+      });
+
+    if (insertError) {
+      console.error('Error inserting company profile role:', insertError);
+      return res.status(500).json({
+        error: 'No se pudo guardar tu perfil de empresa. Intenta nuevamente.'
+      });
+    }
+
+    return res.json({ success: true, role: 'company' });
+  } catch (error) {
+    console.error('Unexpected error in /api/profile/company-role:', error);
+    return res.status(500).json({
+      error: 'Error inesperado al guardar tu perfil de empresa.'
+    });
+  }
+});
+
 // Function to validate RUT verifier digit
 const validateRutDV = (rut) => {
   const cleanRut = normalizeRut(rut);
@@ -4193,6 +4300,48 @@ app.post('/api/mercadopago/reconcile/:paymentId', async (req, res) => {
   } catch (error) {
     console.error('Error in MercadoPago reconcile endpoint:', error);
     return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// POST /api/admin/toggle-block-user
+// Bloqueo/desbloqueo administrativo vía RPC service_role (nunca desde el
+// cliente autenticado; requiere app_metadata admin/superadmin).
+app.post('/api/admin/toggle-block-user', requireAdmin, async (req, res) => {
+  try {
+    const { userId, blocked } = req.body || {};
+    if (typeof userId !== 'string' || !userId.trim() || typeof blocked !== 'boolean') {
+      return res.status(400).json({
+        error: 'userId y blocked son obligatorios.'
+      });
+    }
+
+    const { data, error } = await supabase.rpc('admin_toggle_block_user', {
+      p_user_id: userId.trim(),
+      p_blocked: blocked,
+    });
+
+    if (error) {
+      console.error('[/api/admin/toggle-block-user] RPC error:', error);
+      return res.status(500).json({ error: error.message });
+    }
+
+    if (!data?.success) {
+      const status = data?.error === 'FORBIDDEN'
+        ? 403
+        : data?.error === 'NOT_FOUND'
+          ? 404
+          : 400;
+      return res.status(status).json({
+        error: data?.error || 'No se pudo actualizar el estado del usuario.'
+      });
+    }
+
+    return res.json(data);
+  } catch (error) {
+    console.error('[/api/admin/toggle-block-user] Exception:', error);
+    return res.status(500).json({
+      error: 'Error inesperado al actualizar el estado del usuario.'
+    });
   }
 });
 

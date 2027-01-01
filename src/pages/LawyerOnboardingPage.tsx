@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import Header from '@/components/Header';
 import { isEmailVerified } from '@/lib/lawyerOnboardingGate';
 import { calculateProfileCompletion } from '@/utils/profileCompletion';
+import { persistProfileRole } from '@/lib/profileRoleApi';
 
 const LawyerOnboardingWizard = lazy(() => import('@/components/lawyer/LawyerOnboardingWizard'));
 
@@ -52,15 +53,33 @@ export default function LawyerOnboardingPage() {
         .select('id, user_id, role, first_name, last_name, display_name, avatar_url, bio, phone, location, website, specialties, hourly_rate_clp, contact_fee_clp, response_time, satisfaction_rate, languages, availability, available_for_hire, verified, pjud_verified, pjud_registry_match, identity_verified, identity_verified_at, identity_verification_method, identity_verification_status, public_listing_enabled, bar_number, bar_association_number, education, certifications, experience_years, rating, review_count, case_count, university, study_start_year, study_end_year, profile_setup_completed, is_founder, meet_link, has_used_free_consultation, rut, verification_message, terms_accepted_at, terms_version, privacy_acknowledged_at, privacy_version, created_at, updated_at')
         .eq('user_id', user.id)
         .maybeSingle();
-      setProfile(data || null);
+      const profileData: Record<string, unknown> | null = data
+        ? { ...(data as unknown as Record<string, unknown>) }
+        : null;
       const metaRole = (user.user_metadata as any)?.role;
-      const isLawyer = data?.role === 'lawyer' || metaRole === 'lawyer';
+      const storedRole = String(profileData?.role || '').toLowerCase();
+      if (
+        metaRole === 'lawyer' &&
+        profileData &&
+        !['lawyer', 'company', 'admin', 'superadmin'].includes(storedRole)
+      ) {
+        try {
+          const repaired = await persistProfileRole('lawyer');
+          if (repaired?.success === true && repaired?.role === 'lawyer') {
+            profileData.role = 'lawyer';
+          }
+        } catch (repairError) {
+          console.error('Error repairing lawyer profile role:', repairError);
+        }
+      }
+      setProfile(profileData);
+      const isLawyer = profileData?.role === 'lawyer' || metaRole === 'lawyer';
       if (!isLawyer) {
         navigate('/', { replace: true });
         return;
       }
       // Si ya completó onboarding, no mostrarlo de nuevo
-      if (data?.profile_setup_completed === true) {
+      if (profileData?.profile_setup_completed === true) {
         navigate('/lawyer/dashboard', { replace: true });
         return;
       }
@@ -71,7 +90,7 @@ export default function LawyerOnboardingPage() {
           .from('lawyer_services')
           .select('id', { count: 'exact', head: true })
           .eq('lawyer_user_id', user.id);
-        const completion = calculateProfileCompletion({ ...(data as any), servicesCount: servicesCount ?? 0 });
+        const completion = calculateProfileCompletion({ ...(profileData ?? {}), servicesCount: servicesCount ?? 0 });
         if (completion >= 70) {
           navigate('/lawyer/dashboard', { replace: true });
           return;

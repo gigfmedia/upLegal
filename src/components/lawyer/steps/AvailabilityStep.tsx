@@ -33,7 +33,7 @@ export default function AvailabilityStep({ lawyerId, onSaved }: AvailabilityStep
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select('availability, meet_link')
         .eq('user_id', lawyerId)
         .single();
 

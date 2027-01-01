@@ -59,7 +59,7 @@ export default function LawyerProfilesPage() {
 
       const { data: profilesData, error: profilesError } = await supabase
         .from('profiles')
-        .select('*')
+        .select('id, user_id, email, role, first_name, last_name, display_name, avatar_url, bio, phone, location, specialties, experience_years, hourly_rate_clp, languages, education, university, rut, bar_association_number, meet_link, created_at, updated_at')
         .eq('role', 'lawyer')
         .order('created_at', { ascending: false });
 
