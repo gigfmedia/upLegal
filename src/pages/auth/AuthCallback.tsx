@@ -150,10 +150,8 @@ export default function AuthCallback() {
                 try {
                   const { error: transcribeError } = await supabase
                     .from('profiles')
-                    .upsert(
-                      { id: user.id, user_id: user.id, ...transcribed },
-                      { onConflict: 'id' },
-                    );
+                    .update({ terms_accepted_at: transcribed.terms_accepted_at, privacy_acknowledged_at: transcribed.privacy_acknowledged_at, terms_version: transcribed.terms_version, privacy_version: transcribed.privacy_version, updated_at: new Date().toISOString() })
+                    .eq('user_id', user.id);
                   if (!transcribeError) {
                     const { data: transcribeCheck } = await supabase
                       .from('profiles')

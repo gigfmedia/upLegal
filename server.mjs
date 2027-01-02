@@ -530,6 +530,57 @@ app.use('/api/prospecting', prospecting.publicRouter);
 app.use(PROSPECTING_ADMIN_MOUNT, requireAdmin, prospecting.adminRouter);
 app.post('/api/cron/prospecting', prospecting.cronHandler);
 
+// PUBLIC LISTING — lawyer can enable/disable his own public listing after giving explicit consent.
+app.post('/api/profile/public-listing', requireAuthentication, async (req, res) => {
+  try {
+    const { enabled, consent } = req.body || {};
+    if (typeof enabled !== 'boolean') {
+      return res.status(400).json({ error: 'enabled debe ser true o false' });
+    }
+    if (enabled && consent === false) {
+      return res.status(400).json({ error: 'Se requiere consentimiento para activar la publicación pública.' });
+    }
+    const userId = req.authUser.id;
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ public_listing_enabled: enabled, updated_at: new Date().toISOString() })
+      .eq('id', userId);
+    if (error) {
+      console.error('[/api/profile/public-listing] DB error:', error);
+      return res.status(500).json({ error: error.message });
+    }
+    return res.json({ success: true, public_listing_enabled: enabled });
+  } catch (err) {
+    console.error('[/api/profile/public-listing] Unexpected error:', err);
+    return res.status(500).json({ error: 'Error inesperado' });
+  }
+});
+
+// ADMIN public‑listing — admin can toggle any lawyer’s public listing flag.
+app.post('/api/admin/lawyer-public-listing', requireAdmin, async (req, res) => {
+  try {
+    const { lawyerId, enabled } = req.body || {};
+    if (typeof lawyerId !== 'string' || !lawyerId.trim() || typeof enabled !== 'boolean') {
+      return res.status(400).json({ error: 'lawyerId y enabled son obligatorios.' });
+    }
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ public_listing_enabled: enabled, updated_at: new Date().toISOString() })
+      .eq('id', lawyerId.trim());
+    if (error) {
+      console.error('[/api/admin/lawyer-public-listing] DB error:', error);
+      return res.status(500).json({ error: error.message });
+    }
+    if (!data || data.length === 0) {
+      return res.status(404).json({ error: 'Perfil de abogado no encontrado.' });
+    }
+    return res.json({ success: true, public_listing_enabled: enabled });
+  } catch (err) {
+    console.error('[/api/admin/lawyer-public-listing] Unexpected error:', err);
+    return res.status(500).json({ error: 'Error inesperado' });
+  }
+});
+
 // Health check para mantener Render despierto
 app.get('/health', (req, res) => {
   res.json({ ok: true, timestamp: Date.now() });

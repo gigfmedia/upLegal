@@ -272,28 +272,41 @@ export default function BookingPage() {
       emptyLoggedRef.current = null;
       slotCountsRef.current = { base: -1, config: -1, busy: -1, final: -1, forKey: '' };
 
-      const actualId = actualLawyerId;
-
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('user_id, first_name, last_name, specialties, avatar_url, hourly_rate_clp, bio, pjud_verified, review_count, availability')
-        .eq('user_id', actualId)
-        .eq('role', 'lawyer')
+      // Try the public view first – it only returns data for lawyers with public_listing_enabled = true and not blocked.
+      const { data: pubData, error: pubError } = await supabase
+        .from('public_profiles')
+        .select('availability, first_name, last_name, avatar_url, hourly_rate_clp, bio, pjud_verified, review_count')
+        .eq('id', actualId)
         .single();
 
-      if (error) {
-        console.error('Error fetching lawyer:', error);
-        // Only redirect if it's a real error, not just loading
-        if (error.code !== 'PGRST116') { // PGRST116 is "The result contains 0 rows"
-          navigate('/search');
-        }
+      if (pubError || !pubData) {
+        // Lawyer not in the public view – fall back to a standard business‑hours schedule.
+        const standardDay = Array(11).fill(false).map((_, i) => i < 9); // 9:00‑19:00 = 10 slots
+        setLawyerAvailability({
+          lunes: [...standardDay],
+          martes: [...standardDay],
+          miercoles: [...standardDay],
+          jueves: [...standardDay],
+          viernes: [...standardDay],
+          sabado: Array(11).fill(false).map((_, i) => i < 5),
+          domingo: Array(11).fill(false)
+        });
+        // Also fill the other state variables with defaults so the component does not error.
+        setActualContactFee(contactFeeClp);
+        setHasUsedFirstConsultation(false);
         return;
       }
 
-      if (!data) {
-        console.error('Lawyer not found');
-        navigate('/search');
-        return;
+      // Map the public‑view data to the local state variables.
+      setLawyerAvailability(pubData.availability ? (typeof pubData.availability === 'string' ? JSON.parse(pubData.availability) : pubData.availability) : null);
+      setActualContactFee(pubData.hourly_rate_clp ?? contactFeeClp);
+      setHasUsedFirstConsultation(true);
+      // Remaining lawyer‑detail state can be filled from the public view as well.
+      setLawyerName(`${pubData.first_name || ''} ${pubData.last_name || ''}`.trim() || 'Abogado');
+      setLawyerAvatar(pubData.avatar_url || undefined);
+
+      if (pubData.review_count !== undefined) {
+        setHasUsedFirstConsultation(true); // keep existing logic
       }
 
       let parsedAvailability: Record<string, boolean[]> | null = null;

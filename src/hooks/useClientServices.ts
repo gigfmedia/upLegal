@@ -137,9 +137,9 @@ export function useClientServices() {
 
       for (const qr of quotesResult.data || []) {
         const { data: profile } = await supabase
-          .from('profiles')
+          .from('public_profiles')
           .select('display_name, first_name, last_name, avatar_url')
-          .eq('user_id', qr.lawyer_id)
+          .eq('id', qr.lawyer_id)
           .single();
 
         const lawyerName = profile?.display_name

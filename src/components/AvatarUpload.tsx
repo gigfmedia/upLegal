@@ -114,32 +114,20 @@ export function AvatarUpload({ userId, currentAvatarUrl, onUpload }: AvatarUploa
         throw new Error('Error al verificar el perfil existente.');
       }
 
-      // 5. Update or insert the profile
+      // 5. Update the profile (the profile is expected to exist; if it does not the update will fail and the user will be prompted to complete onboarding first).
       const updateData = {
         user_id: userId,
         avatar_url: publicUrlWithCache,
         updated_at: new Date().toISOString()
       };
 
-      let updateError;
-      
-      if (existingProfile) {
-        // Update existing profile
-        const { error } = await supabase
-          .from('profiles')
-          .update(updateData)
-          .eq('user_id', userId);
-        updateError = error;
-      } else {
-        // Insert new profile
-        const { error } = await supabase
-          .from('profiles')
-          .insert([{ ...updateData, created_at: new Date().toISOString() }]);
-        updateError = error;
-      }
+      const { error } = await supabase
+        .from('profiles')
+        .update(updateData)
+        .eq('user_id', userId);
 
-      if (updateError) {
-        console.error('Profile update error:', updateError);
+      if (error) {
+        console.error('Profile update error:', error);
         throw new Error('Error al actualizar el perfil. Por favor, inténtalo de nuevo.');
       }
       

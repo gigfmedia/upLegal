@@ -210,7 +210,7 @@ export async function getCompanyRequests(companyId: string): Promise<CompanyRequ
     const lawyerIds = data.filter(r => r.lawyer_id).map(r => r.lawyer_id).filter(Boolean)
     if (lawyerIds.length > 0) {
       const { data: lawyers } = await supabase
-        .from('profiles')
+        .from('public_profiles')
         .select('id, first_name, last_name, avatar_url')
         .in('id', lawyerIds)
       if (lawyers) {
@@ -236,7 +236,7 @@ export async function getRequestById(id: string): Promise<CompanyRequest | null>
 
   if (data && data.lawyer_id) {
     const { data: lawyer } = await supabase
-      .from('profiles')
+      .from('public_profiles')
       .select('id, first_name, last_name, avatar_url')
       .eq('id', data.lawyer_id)
       .maybeSingle()

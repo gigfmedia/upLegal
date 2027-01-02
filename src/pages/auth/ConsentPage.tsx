@@ -44,10 +44,11 @@ export default function ConsentPage() {
         .select('id, role, terms_accepted_at, privacy_acknowledged_at')
         .eq('id', user.id)
         .maybeSingle();
-      const { error } = await supabase
+      const { error: updError } = await supabase
         .from('profiles')
-        .upsert({ id: user.id, user_id: user.id, ...buildConsentPatch() }, { onConflict: 'id' });
-      if (error) throw error;
+        .update({ ...buildConsentPatch(), updated_at: new Date().toISOString() })
+        .eq('id', user.id);
+      if (updError) throw updError;
       // Verificar persistencia antes de avanzar: una escritura puede
       // reportar éxito sin tocar filas (RLS) y avanzar igual reabriría el
       // interstitial en el próximo login («ya había aceptado»). Sin
