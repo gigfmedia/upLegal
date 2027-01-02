@@ -278,5 +278,6 @@ BEGIN
   RAISE NOTICE 'public_profiles: escenario %, % columnas resultantes', v_scenario, array_length(v_existing_names, 1);
 END$$;
 
+REVOKE ALL ON TABLE public.public_profiles FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.public_profiles
-TO anon, authenticated;
+TO anon, authenticated, service_role;

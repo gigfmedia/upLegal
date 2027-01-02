@@ -1,5 +1,19 @@
 import { supabase } from '@/lib/supabaseClient';
 
+function resolveApiBaseUrl() {
+  const envBase = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (envBase) {
+    return envBase.replace(/\/$/, '');
+  }
+  if (typeof window !== 'undefined') {
+    if (window.location.hostname === 'localhost') {
+      return 'http://localhost:3001';
+    }
+    return window.location.origin.replace(/\/$/, '');
+  }
+  return '';
+}
+
 export const adminService = {
   async deleteUser(userId: string): Promise<{ success?: boolean; error?: string }> {
     try {
@@ -54,7 +68,7 @@ export const adminService = {
 
       const { data, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select('id, user_id, email, role, first_name, last_name, display_name, avatar_url, blocked, verified, pjud_verified, created_at, updated_at')
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -74,29 +88,33 @@ export const adminService = {
 
   async toggleBlockUser(userId: string, blocked: boolean): Promise<{ success?: boolean; error?: string }> {
     try {
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      
-      if (userError || !user) {
-        console.error('Authentication error:', userError);
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session?.access_token) {
         return { error: 'Not authenticated. Please log in again.' };
       }
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .update({ blocked })
-        .eq('id', userId)
-        .select('id, blocked');
+      const response = await fetch(`${resolveApiBaseUrl()}/api/admin/toggle-block-user`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ userId, blocked }),
+      });
+      const data = await response.json().catch(() => ({}));
 
-      if (error) {
-        console.error('Database error:', error);
-        return { error: error.message };
+      if (!response.ok) {
+        return { error: data?.error || 'Failed to update user status' };
+      }
+      if (data?.success) {
+        return { success: true };
       }
 
-      return { success: true };
-    } catch (error) {
-      console.error('Error in adminService.toggleBlockUser:', error);
+      return { error: data?.error || 'Failed to update user status' };
+    } catch (err) {
+      console.error('Error in adminService.toggleBlockUser:', err);
       return { 
-        error: error instanceof Error ? error.message : 'Failed to update user status' 
+        error: err instanceof Error ? err.message : 'Failed to update user status'
       };
     }
   }

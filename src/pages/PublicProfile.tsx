@@ -329,7 +329,6 @@ const PublicProfile = ({ userData: propUser }: PublicProfileProps) => {
     avatar_url?: string;
     bio?: string;
     location?: string;
-    phone?: string;
     website?: string;
     specialties?: string | string[] | null;
     hourly_rate_clp?: number | null;
@@ -458,10 +457,10 @@ const PublicProfile = ({ userData: propUser }: PublicProfileProps) => {
       setLoading(true);
       setError(null);
 
-      // First try to get the profile by ID
+      // First try to get the profile by ID (usa la vista public_profiles para datos seguros)
       const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
+        .from('public_profiles')
+        .select('id, user_id, role, first_name, last_name, display_name, avatar_url, bio, location, website, specialties, hourly_rate_clp, contact_fee_clp, response_time, satisfaction_rate, languages, availability, available_for_hire, verified, pjud_verified, pjud_registry_match, identity_verified, identity_verification_status, bar_number, bar_association_number, education, certifications, experience_years, rating, review_count, case_count, university, study_start_year, study_end_year, profile_setup_completed, is_founder, created_at, updated_at')
         .or(`id.eq.${cleanId},user_id.eq.${cleanId}`)
         .single();
 

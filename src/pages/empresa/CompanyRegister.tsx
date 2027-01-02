@@ -10,7 +10,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Separator } from '@/components/ui/separator'
 import { useAuth } from '@/contexts/AuthContext'
 import { registerCompany } from '@/services/empresaService'
-import { supabase } from '@/lib/supabaseClient'
+import { persistCompanyProfileRole } from '@/lib/profileRoleApi'
 import { Building2, ArrowLeft, Check, Scale } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -111,19 +111,28 @@ export default function CompanyRegister() {
       return
     }
 
-    setIsSubmitting(true)
+      setIsSubmitting(true)
     try {
-      // Update profile role to 'company'
-      await supabase.from('profiles').upsert({
-        id: user.id,
-        user_id: user.id,
-        email: form.contactEmail,
-        first_name: form.contactName.split(' ')[0],
-        last_name: form.contactName.split(' ').slice(1).join(' '),
-        display_name: form.contactName,
-        role: 'company',
-        updated_at: new Date().toISOString(),
-      })
+      const contactName = form.contactName.trim()
+      const nameParts = contactName.split(/\s+/).filter(Boolean)
+      const firstName = nameParts[0] || ''
+      const lastName = nameParts.slice(1).join(' ')
+      const displayName = contactName
+
+      try {
+        const roleResult = await persistCompanyProfileRole({
+          first_name: firstName,
+          last_name: lastName,
+          display_name: displayName,
+        })
+        if (roleResult?.success !== true || roleResult?.role !== 'company') {
+          throw new Error('No se pudo confirmar el rol de empresa.')
+        }
+      } catch (roleError) {
+        console.error('Error assigning company role:', roleError)
+        toast.error(roleError instanceof Error ? roleError.message : 'No se pudo actualizar tu perfil de empresa.')
+        return
+      }
 
       // Register company
       const company = await registerCompany({

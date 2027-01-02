@@ -29,7 +29,7 @@ function setup(user={id:OWNER,app_metadata:{},user_metadata:{}}){
  const routes=new Map();const app=Object.fromEntries(['get','post','put','patch','delete'].map(m=>[m,(path,...handlers)=>routes.set(`${m.toUpperCase()} ${path}`,handlers)]));
  const ctx={app,supabase,...auth,isPlatformAdmin,companyAuthorization,confirmCompanyCancellation,fetch:provider,resend:{emails:{send:emails}},sendSubscriptionEmail:emails,subscriptionEmailTemplates:{cancelled:()=>''},mercadopagoAccessToken:'mock',resolveWebhookUrl:()=>null,appUrl:'https://local.test',safeTrim:x=>x?.trim()||null,console:{log(){},error(){},warn(){}}};
  for(const node of ast.statements){const call=ts.isExpressionStatement(node)?node.expression:null;if(!call||!ts.isCallExpression(call)||!ts.isPropertyAccessExpression(call.expression)||call.expression.expression.getText(ast)!=='app'||!ts.isStringLiteral(call.arguments[0]))continue;const path=call.arguments[0].text;
- if(path==='/api/profiles'||path.startsWith('/api/admin/')||path.startsWith('/api/empresas/'))vm.runInNewContext(node.getText(ast),ctx);
+ if(path==='/api/profiles'||path.startsWith('/api/admin/')||path.startsWith('/api/empresas/'))vm.runInNewContext(node.getText(ast),{retiredAITrialInvite:()=>{},...ctx});
  }
  async function execute(route,overrides={}){const req={headers:{authorization:'Bearer valid'},body:{},query:{},params:{},...overrides};const res=response();let index=0;const next=async()=>{const h=routes.get(route)[index++];if(h)await h(req,res,next)};await next();return res}
  return{db,supabase,provider,emails,writes,reads,execute,routes};

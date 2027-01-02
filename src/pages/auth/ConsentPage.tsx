@@ -44,10 +44,31 @@ export default function ConsentPage() {
         .select('id, role, terms_accepted_at, privacy_acknowledged_at')
         .eq('id', user.id)
         .maybeSingle();
-      const { error } = await supabase
-        .from('profiles')
-        .upsert({ id: user.id, user_id: user.id, ...buildConsentPatch() }, { onConflict: 'id' });
-      if (error) throw error;
+      const consentPatch = buildConsentPatch();
+      let writeError: unknown = null;
+      if (preProfile) {
+        const { error } = await supabase
+          .from('profiles')
+          .update({ ...consentPatch, updated_at: new Date().toISOString() })
+          .eq('id', user.id);
+        writeError = error;
+      } else {
+        // Cuenta nueva sin fila de perfil: se crea únicamente la fila propia
+        // con la evidencia de consentimiento, sin sobrescribir perfiles ajenos.
+        const { error: insertError } = await supabase
+          .from('profiles')
+          .insert({ id: user.id, user_id: user.id, ...consentPatch });
+        if (insertError && (insertError as { code?: string }).code === '23505') {
+          const { error: retryError } = await supabase
+            .from('profiles')
+            .update({ ...consentPatch, updated_at: new Date().toISOString() })
+            .eq('id', user.id);
+          writeError = retryError;
+        } else {
+          writeError = insertError;
+        }
+      }
+      if (writeError) throw writeError;
       // Verificar persistencia antes de avanzar: una escritura puede
       // reportar éxito sin tocar filas (RLS) y avanzar igual reabriría el
       // interstitial en el próximo login («ya había aceptado»). Sin

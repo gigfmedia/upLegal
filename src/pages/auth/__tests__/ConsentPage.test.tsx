@@ -23,14 +23,16 @@ vi.mock('@/lib/supabaseClient', () => ({
       getUser: () => Promise.resolve({ data: { user: consentState.user } }),
     },
     from: () => ({
-      // ConsentPage persiste con upsert (crea la fila si falta) y verifica
-      // releyendo timestamps antes de navegar.
-      upsert: (obj: Record<string, unknown>) => {
-        if (!consentState.updateError) {
-          consentState.profile = { ...(consentState.profile as object | null), ...obj } as never;
-        }
-        return Promise.resolve({ error: consentState.updateError });
-      },
+      // ConsentPage actualiza la fila propia y verifica la persistencia
+      // releyendo timestamps/versiones antes de navegar.
+      update: (obj: Record<string, unknown>) => ({
+        eq: () => {
+          if (!consentState.updateError && consentState.profile) {
+            consentState.profile = { ...consentState.profile, ...obj } as never;
+          }
+          return Promise.resolve({ error: consentState.updateError });
+        },
+      }),
       select: () => ({
         eq: () => ({
           // Snapshot fresco por lectura (como PostgREST real).

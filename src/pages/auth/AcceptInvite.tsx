@@ -229,13 +229,9 @@ function AcceptInviteInner() {
         /* marker retry happens naturally on next verified change */
       }
 
-      await supabase.from('profiles').upsert({
-        id: user.id,
-        user_id: user.id,
-        email: user.email,
-        role,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'id' });
+      await supabase.from('profiles')
+        .update({ email: user.email, role, updated_at: new Date().toISOString() })
+        .eq('id', user.id);
 
       setStatus('success');
       toast({

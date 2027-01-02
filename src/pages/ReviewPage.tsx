@@ -27,70 +27,21 @@ export default function ReviewPage() {
 
     const validateToken = async () => {
       try {
-        const { data: tokenData, error: tokenError } = await supabase
-          .from('review_tokens')
-          .select('*')
-          .eq('token', token)
-          .eq('used', false)
-          .gte('expires_at', new Date().toISOString())
-          .single();
-
-        if (tokenError || !tokenData) {
-          console.error('Error validating token:', tokenError);
+        const { data, error } = await supabase.rpc('get_review_token_context', {
+          p_token: token,
+        });
+        if (error || !data?.success) {
+          console.error('Error validating token:', error);
           setTokenValid(false);
           setLoading(false);
           return;
         }
-
-        // Si es un token manual (empezando con ceros) o no tiene cita, saltar fetch de cita
-        if (!tokenData.appointment_id || tokenData.appointment_id.startsWith('00000000')) {
-          setAppointment(null);
-          setLawyer(null);
-          setClient(null);
-          setTokenValid(true);
-          setLoading(false);
-          return;
-        }
-
-        // Cargar cita y perfiles manualmente (evitando errores de join por falta de FK)
-        const { data: apptData, error: apptError } = await supabase
-          .from('appointments')
-          .select('*')
-          .eq('id', tokenData.appointment_id)
-          .single();
-
-        if (apptError) {
-          console.error('Error fetching appointment:', apptError);
-          // Permitimos que continúe si al menos el token es válido, 
-          // pero mostramos aviso si es crítico
-        }
-
-        if (apptData) {
-          setAppointment(apptData);
-          
-          // Cargar perfiles
-          const [{ data: lawyerProfile }, { data: clientProfile }] = await Promise.all([
-            supabase.from('profiles').select('*').eq('id', apptData.lawyer_id).single(),
-            supabase.from('profiles').select('*').eq('user_id', apptData.user_id).single()
-          ]);
-
-          setLawyer(lawyerProfile);
-          setClient(clientProfile);
-        } else if (tokenData.lawyer_id) {
-          // Si no pudimos cargar la cita (por RLS), pero tenemos el lawyer_id en el token
-          const { data: lawyerProfile } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', tokenData.lawyer_id)
-            .single();
-          
-          setLawyer(lawyerProfile);
-          // El cliente queda como anónimo o null, lo cual está bien para la reseña
-        }
-
+        const { lawyer_id, lawyer_first_name, lawyer_last_name } = data.data;
+        setLawyer({ id: lawyer_id, first_name: lawyer_first_name, last_name: lawyer_last_name });
+        setAppointment(null);
         setTokenValid(true);
-      } catch (error) {
-        console.error('Error validating token:', error);
+      } catch (err) {
+        console.error('Error validating token:', err);
         setTokenValid(false);
       } finally {
         setLoading(false);
@@ -106,80 +57,33 @@ export default function ReviewPage() {
 
     setSubmitting(true);
     try {
-      // Para tokens manuales, no hay cita real asociada
-      const lawyerId = lawyer?.id || null;
-      const clientId = client?.id || null;
-      const appointmentId = appointment?.id || null;
-
-      if (!lawyerId) {
+      const { data, error } = await supabase.rpc('submit_review_with_token', {
+        p_token: searchParams.get('token')!,
+        p_rating: rating,
+        p_comment: review,
+      });
+      if (error) throw error;
+      if (data?.success) {
+        toast({
+          title: '¡Gracias por tu reseña!',
+          description: 'Tu opinión es muy valiosa para nosotros.',
+        });
+        // Evita un segundo envío y vuelve al inicio después de confirmar
+        setTimeout(() => {
+          navigate('/');
+        }, 2000);
+      } else {
         toast({
           title: 'Error',
-          description: 'No se encontró información del abogado para esta reseña.',
+          description: data?.error || 'Error desconocido',
           variant: 'destructive',
         });
-        return;
       }
-
-      // 1. Guardar la reseña
-      const { error: reviewError } = await supabase
-        .from('reviews')
-        .insert([
-          {
-            lawyer_id: lawyerId,
-            client_id: clientId,
-            appointment_id: appointmentId,
-            rating,
-            comment: review,
-            status: 'approved'
-          },
-        ]);
-
-      if (reviewError) throw reviewError;
-
-      // 2. Marcar el token como usado
-      const { error: tokenError } = await supabase
-        .from('review_tokens')
-        .update({ 
-          used: true, 
-          used_at: new Date().toISOString() 
-        })
-        .eq('token', searchParams.get('token'));
-
-      if (tokenError) throw tokenError;
-
-      // 3. Actualizar el rating promedio del abogado (solo si hay lawyer_id)
-      if (lawyerId) {
-        const { data: avgRating } = await supabase
-          .rpc('calculate_lawyer_rating', { lawyer_id: lawyerId });
-
-        if (avgRating !== null) {
-          await supabase
-            .from('profiles')
-            .update({ rating: avgRating })
-            .eq('id', lawyerId);
-        }
-
-        // 4. Incrementar el contador de reseñas del abogado
-        await supabase.rpc('increment_review_count', { 
-          lawyer_id: lawyerId 
-        });
-      }
-
-      toast({
-        title: '¡Gracias por tu reseña!',
-        description: 'Tu opinión es muy valiosa para nosotros.',
-      });
-
-      // Redirigir después de 2 segundos
-      setTimeout(() => {
-        navigate('/');
-      }, 2000);
-
-    } catch (error) {
-      console.error('Error submitting review:', error);
+    } catch (err) {
+      console.error('Error submitting review:', err);
       toast({
         title: 'Error',
-        description: 'Ocurrió un error al enviar tu reseña. Por favor, inténtalo de nuevo.',
+        description: 'Ocurrió un error al enviar tu reseña.',
         variant: 'destructive',
       });
     } finally {

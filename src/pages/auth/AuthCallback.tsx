@@ -91,7 +91,7 @@ export default function AuthCallback() {
         // Lawyer onboarding gate: only after email verification (respeta >=70% como satisfecho)
           const { data: profile } = await supabase
             .from('profiles')
-            .select('*')
+            .select('id, user_id, role, profile_setup_completed, first_name, last_name, display_name, avatar_url, bio, phone, location, specialties, experience_years, hourly_rate_clp, languages, education, university, rut, bar_association_number, meet_link, terms_accepted_at, privacy_acknowledged_at, terms_version, privacy_version, updated_at')
             .eq('user_id', user.id)
             .maybeSingle();
 
@@ -148,12 +148,41 @@ export default function AuthCallback() {
                 Math.abs(createdMs - acceptedMs) <= BIND_CONSENT_WINDOW_MS;
               if (transcribed && boundToAttempt) {
                 try {
-                  const { error: transcribeError } = await supabase
-                    .from('profiles')
-                    .upsert(
-                      { id: user.id, user_id: user.id, ...transcribed },
-                      { onConflict: 'id' },
-                    );
+                  const transcribedPatch = {
+                    terms_accepted_at: transcribed.terms_accepted_at,
+                    privacy_acknowledged_at: transcribed.privacy_acknowledged_at,
+                    terms_version: transcribed.terms_version,
+                    privacy_version: transcribed.privacy_version,
+                    updated_at: new Date().toISOString(),
+                  };
+                  let transcribeError: unknown = null;
+                  if (consentRow) {
+                    const { error } = await supabase
+                      .from('profiles')
+                      .update(transcribedPatch)
+                      .eq('user_id', user.id);
+                    transcribeError = error;
+                  } else {
+                    const { error: insertError } = await supabase
+                      .from('profiles')
+                      .insert({
+                        id: user.id,
+                        user_id: user.id,
+                        terms_accepted_at: transcribed.terms_accepted_at,
+                        privacy_acknowledged_at: transcribed.privacy_acknowledged_at,
+                        terms_version: transcribed.terms_version,
+                        privacy_version: transcribed.privacy_version,
+                      });
+                    if (insertError && (insertError as { code?: string }).code === '23505') {
+                      const { error: retryError } = await supabase
+                        .from('profiles')
+                        .update(transcribedPatch)
+                        .eq('user_id', user.id);
+                      transcribeError = retryError;
+                    } else {
+                      transcribeError = insertError;
+                    }
+                  }
                   if (!transcribeError) {
                     const { data: transcribeCheck } = await supabase
                       .from('profiles')

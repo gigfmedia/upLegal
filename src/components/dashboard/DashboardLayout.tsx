@@ -199,7 +199,7 @@ function DashboardLayout() {
       try {
         const { data: profile } = await supabase
           .from('profiles')
-          .select('*')
+          .select('id, user_id, role, profile_setup_completed, first_name, last_name, display_name, avatar_url, bio, phone, location, specialties, experience_years, hourly_rate_clp, languages, education, university, rut, bar_association_number, meet_link, updated_at')
           .eq('user_id', user.id)
           .maybeSingle();
 

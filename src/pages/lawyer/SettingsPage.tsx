@@ -1,6 +1,7 @@
 import { SecurePasswordCard } from '@/components/auth/SecurePasswordCard';
 import { AccountDataExportCard } from '@/components/account/AccountDataExportCard';
 import { ProSubscriptionCard } from '@/components/legalup-pro/ProSubscriptionCard';
+import { PublicListingCard } from '@/components/lawyer/PublicListingCard';
 
 /**
  * 4.53B — minimal lawyer Settings surface.
@@ -19,6 +20,7 @@ export default function LawyerSettingsPage() {
           Suscripción, seguridad y acceso a tu cuenta de abogado.
         </p>
       </div>
+      <PublicListingCard />
       <ProSubscriptionCard />
       <SecurePasswordCard />
       <AccountDataExportCard />

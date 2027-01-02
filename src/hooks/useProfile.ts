@@ -142,7 +142,7 @@ export function useProfile(userId?: string) {
       let privateErr: unknown = null;
       try {
         const { data, error } = await supabase.rpc('get_my_private_profile');
-        privateProfile = data;
+        privateProfile = data as unknown as PrivateProfile | null;
         privateErr = error;
       } catch (e) {
         privateErr = e;

@@ -3739,10 +3739,50 @@ export type Database = {
       }
     }
     Functions: {
+      admin_toggle_block_user: {
+        Args: { p_user_id: string; p_blocked: boolean }
+        Returns: { success: boolean; id?: string; blocked?: boolean; error?: string }
+      }
       apply_review_rating: { Args: { p_token: string }; Returns: Json }
+      get_my_private_profile: {
+        Args: never
+        Returns: {
+          success: boolean
+          error?: string
+          data?: {
+            id: string
+            user_id: string
+            role: any
+            [key: string]: any
+          } | null
+        }
+      }
       submit_review_with_token: {
         Args: { p_token: string; p_rating: number; p_comment?: string | null }
-        Returns: Json
+        Returns: {
+          success: boolean
+          error?: string
+          review_id?: string
+          rating?: number
+          review_count?: number
+        }
+      }
+      update_my_profile: {
+        Args: { p_fields: Json }
+        Returns: { success: boolean; error?: string; field?: string; message?: string }
+      }
+      get_review_token_context: {
+        Args: { p_token: string }
+        Returns: {
+          success: boolean
+          error?: string
+          data?: {
+            lawyer_id: string
+            lawyer_first_name?: string
+            lawyer_last_name?: string
+            lawyer_display_name?: string
+          } | null
+        }
       }
       get_case_delete_eligibility: { Args: { p_case_id: string }; Returns: Json }
       ai_is_lawyer_on_trial: { Args: { p_lawyer_id: string }; Returns: boolean }

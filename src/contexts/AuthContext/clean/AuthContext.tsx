@@ -257,14 +257,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // RPC signature: update_my_profile(p_fields jsonb) - derives user from auth.uid()
       try {
         const { error: rpcError } = await supabase.rpc('update_my_profile', {
-          p_fields: JSON.stringify({
+          p_fields: {
             display_name: displayName,
             bio: null,
             phone: null,
             location: null,
             website: null,
-            specialties: userData.role,
-          }),
+          },
         });
 
         if (rpcError) {
@@ -399,12 +398,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (data.user?.id) {
         try {
           const { error: rpcError } = await supabase.rpc('update_my_profile', {
-            p_fields: JSON.stringify({
+            p_fields: {
               display_name: null,
               bio: null,
               phone: null,
               location: null,
-            }),
+            },
           });
           if (rpcError) {
             console.error('RPC error updating email confirmation (best-effort):', rpcError);
@@ -601,7 +600,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (updates.profile_setup_completed !== undefined) supportedUpdatesJson.profile_setup_completed = updates.profile_setup_completed;
 
         const { error: rpcError } = await supabase.rpc('update_my_profile', {
-          p_fields: JSON.stringify(supportedUpdatesJson),
+          p_fields: supportedUpdatesJson,
         });
 
         if (rpcError) {
