@@ -537,19 +537,30 @@ app.post('/api/profile/public-listing', requireAuthentication, async (req, res) 
     if (typeof enabled !== 'boolean') {
       return res.status(400).json({ error: 'enabled debe ser true o false' });
     }
-    if (enabled && consent === false) {
-      return res.status(400).json({ error: 'Se requiere consentimiento para activar la publicación pública.' });
+    if (enabled && consent !== true) {
+      return res.status(400).json({ error: 'Se requiere consentimiento explícito para activar la publicación pública.' });
     }
     const userId = req.authUser.id;
-    const { data, error } = await supabase
+    const { data: updatedRows, error } = await supabase
       .from('profiles')
       .update({ public_listing_enabled: enabled, updated_at: new Date().toISOString() })
-      .eq('id', userId);
+      .or(`id.eq.${userId},user_id.eq.${userId}`)
+      .select('id, public_listing_enabled');
     if (error) {
       console.error('[/api/profile/public-listing] DB error:', error);
       return res.status(500).json({ error: error.message });
     }
-    return res.json({ success: true, public_listing_enabled: enabled });
+    if (!updatedRows || updatedRows.length === 0) {
+      return res.status(404).json({ error: 'Perfil no encontrado.' });
+    }
+    if (updatedRows.length !== 1) {
+      console.error('[/api/profile/public-listing] Multiple profiles for user:', userId);
+      return res.status(500).json({ error: 'No se pudo actualizar un único perfil.' });
+    }
+    return res.json({
+      success: true,
+      public_listing_enabled: updatedRows[0].public_listing_enabled,
+    });
   } catch (err) {
     console.error('[/api/profile/public-listing] Unexpected error:', err);
     return res.status(500).json({ error: 'Error inesperado' });
@@ -560,21 +571,30 @@ app.post('/api/profile/public-listing', requireAuthentication, async (req, res) 
 app.post('/api/admin/lawyer-public-listing', requireAdmin, async (req, res) => {
   try {
     const { lawyerId, enabled } = req.body || {};
-    if (typeof lawyerId !== 'string' || !lawyerId.trim() || typeof enabled !== 'boolean') {
-      return res.status(400).json({ error: 'lawyerId y enabled son obligatorios.' });
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (typeof lawyerId !== 'string' || !uuidPattern.test(lawyerId.trim()) || typeof enabled !== 'boolean') {
+      return res.status(400).json({ error: 'lawyerId UUID válido y enabled son obligatorios.' });
     }
-    const { data, error } = await supabase
+    const { data: updatedRows, error } = await supabase
       .from('profiles')
       .update({ public_listing_enabled: enabled, updated_at: new Date().toISOString() })
-      .eq('id', lawyerId.trim());
+      .eq('id', lawyerId.trim())
+      .select('id, public_listing_enabled');
     if (error) {
       console.error('[/api/admin/lawyer-public-listing] DB error:', error);
       return res.status(500).json({ error: error.message });
     }
-    if (!data || data.length === 0) {
+    if (!updatedRows || updatedRows.length === 0) {
       return res.status(404).json({ error: 'Perfil de abogado no encontrado.' });
     }
-    return res.json({ success: true, public_listing_enabled: enabled });
+    if (updatedRows.length !== 1) {
+      console.error('[/api/admin/lawyer-public-listing] Unexpected row count:', updatedRows.length);
+      return res.status(500).json({ error: 'No se pudo actualizar un único perfil.' });
+    }
+    return res.json({
+      success: true,
+      public_listing_enabled: updatedRows[0].public_listing_enabled,
+    });
   } catch (err) {
     console.error('[/api/admin/lawyer-public-listing] Unexpected error:', err);
     return res.status(500).json({ error: 'Error inesperado' });
@@ -1003,8 +1023,8 @@ app.post('/api/profile/company-role', requireAuthentication, async (req, res) =>
 
     const userId = req.authUser.id;
     const body = req.body || {};
-    const firstName = typeof body.first_name === 'string' ? safeTrim(body.first_name) : null;
-    const lastName = typeof body.last_name === 'string' ? safeTrim(body.last_name) : null;
+    const firstName = typeof body.first_name === 'string' ? body.first_name.trim() : null;
+    const lastName = typeof body.last_name === 'string' ? body.last_name.trim() : null;
     const displayNameInput = typeof body.display_name === 'string' ? safeTrim(body.display_name) : null;
 
     const { data: existing, error: readError } = await supabase

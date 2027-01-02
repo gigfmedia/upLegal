@@ -68,7 +68,7 @@ function registrations(context) {
       || call.expression.expression.getText(ast) !== 'app' || !ts.isStringLiteral(call.arguments[0])) continue;
     const path = call.arguments[0].text;
     if (path.startsWith('/api/empresas/') || path.startsWith('/api/admin/') || path === '/api/lawyer/empresas/requests') {
-      vm.runInNewContext(node.getText(ast), { app, console, ...context });
+      vm.runInNewContext(node.getText(ast), { app, console, retiredAITrialInvite: () => {}, ...context });
     }
   }
   return routes;

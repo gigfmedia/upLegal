@@ -27,10 +27,28 @@ serve(async (req) => {
       throw Object.assign(new Error('appointmentId inválido'), { status: 400 })
     }
 
+    const authorization = req.headers.get('authorization') || ''
+    const bearerMatch = /^Bearer ([^\s]+)$/i.exec(authorization.trim())
+    if (!bearerMatch) {
+      return new Response(
+        JSON.stringify({ error: 'Token Bearer requerido' }),
+        { status: 401, headers: { ...corsHeaders } }
+      )
+    }
+
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     )
+
+    const { data: authData, error: authError } = await supabaseClient.auth.getUser(bearerMatch[1])
+    const authUser = authData?.user
+    if (authError || !authUser?.id) {
+      return new Response(
+        JSON.stringify({ error: 'Token inválido o expirado' }),
+        { status: 401, headers: { ...corsHeaders } }
+      )
+    }
 
     const { data: lawyerData, error: lawyerError } = await supabaseClient
       .from('profiles')
@@ -53,7 +71,7 @@ serve(async (req) => {
     const lawyerIds = [...new Set([normalizedLawyerId, lawyerData.id, lawyerData.user_id].filter(Boolean).map(String))]
     let appointmentQuery = supabaseClient
       .from('appointments')
-      .select('id, email, name')
+      .select('id, email, name, user_id')
       .eq('email', normalizedEmail)
       .in('lawyer_id', lawyerIds)
     if (requestedAppointmentId) {
@@ -67,6 +85,13 @@ serve(async (req) => {
     const appointment = Array.isArray(appointmentRows) ? appointmentRows[0] : null
     if (!appointment?.id) {
       throw Object.assign(new Error('No se encontraron citas para este cliente y abogado'), { status: 404 })
+    }
+
+    const authRole = String(authUser.app_metadata?.role || '').trim().toLowerCase()
+    const isPlatformAdmin = authRole === 'admin' || authRole === 'superadmin'
+    const isAppointmentOwner = Boolean(appointment.user_id) && String(appointment.user_id) === String(authUser.id)
+    if (!isPlatformAdmin && !isAppointmentOwner) {
+      throw Object.assign(new Error('No autorizado para emitir una reseña de esta cita'), { status: 403 })
     }
 
     const resend = new Resend(Deno.env.get('RESEND_API_KEY'))

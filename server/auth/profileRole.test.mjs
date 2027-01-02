@@ -350,6 +350,25 @@ describe('POST /api/profile/company-role — concurrencia', () => {
     });
   });
 
+  it('permite limpiar el apellido con string vacío (no queda atrapado por safeTrim)', async () => {
+    const s = setup({
+      user: baseUser(),
+      profiles: [{
+        id: USER, user_id: USER, role: 'client',
+        first_name: 'Ana', last_name: 'Pérez', display_name: 'Ana Pérez',
+      }],
+      path: '/api/profile/company-role',
+    });
+    const { res, tables } = await s.execute({ last_name: '' });
+    expect(res.code).toBe(200);
+    expect(tables.profiles[0]).toMatchObject({
+      role: 'company',
+      first_name: 'Ana',
+      last_name: '',
+      display_name: 'Ana',
+    });
+  });
+
   it('no degrada lawyer a company', async () => {
     const s = setup({
       user: baseUser(),

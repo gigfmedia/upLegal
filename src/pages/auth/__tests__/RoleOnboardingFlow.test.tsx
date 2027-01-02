@@ -45,19 +45,14 @@ vi.mock('@/lib/supabaseClient', () => ({
           }),
         }),
       }),
-      // ConsentPage persiste con upsert (crea la fila si falta) y verifica
-      // releyendo timestamps antes de navegar.
-      upsert: (obj: Record<string, unknown>) => {
-        if (flowState.profile) Object.assign(flowState.profile, obj);
-        else {
-          flowState.profile = {
-            id: 'U-flow',
-            role: null,
-            ...(obj as object),
-          } as never;
-        }
-        return Promise.resolve({ error: null });
-      },
+      // ConsentPage actualiza la fila propia y verifica la persistencia
+      // releyendo timestamps/versiones antes de navegar.
+      update: (obj: Record<string, unknown>) => ({
+        eq: () => {
+          if (flowState.profile) Object.assign(flowState.profile, obj);
+          return Promise.resolve({ error: null });
+        },
+      }),
     }),
   },
 }));

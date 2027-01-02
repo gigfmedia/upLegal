@@ -258,7 +258,10 @@ export default function BookingPage() {
   // Fetch lawyer profile
   useEffect(() => {
     async function fetchLawyer() {
-      if (!lawyerId) return;
+      if (!lawyerId) {
+        setLoading(false);
+        return;
+      }
 
       // Cambio de abogado con la misma instancia (navegación cliente-cliente):
       // invalida selección y config previa para no computar nunca con datos
@@ -272,59 +275,52 @@ export default function BookingPage() {
       emptyLoggedRef.current = null;
       slotCountsRef.current = { base: -1, config: -1, busy: -1, final: -1, forKey: '' };
 
-      // Try the public view first – it only returns data for lawyers with public_listing_enabled = true and not blocked.
       const { data: pubData, error: pubError } = await supabase
         .from('public_profiles')
-        .select('availability, first_name, last_name, avatar_url, hourly_rate_clp, bio, pjud_verified, review_count')
-        .eq('id', actualId)
-        .single();
+        .select('user_id, first_name, last_name, specialties, avatar_url, hourly_rate_clp, bio, pjud_verified, review_count, availability')
+        .eq('id', actualLawyerId)
+        .maybeSingle();
 
       if (pubError || !pubData) {
-        // Lawyer not in the public view – fall back to a standard business‑hours schedule.
-        const standardDay = Array(11).fill(false).map((_, i) => i < 9); // 9:00‑19:00 = 10 slots
-        setLawyerAvailability({
-          lunes: [...standardDay],
-          martes: [...standardDay],
-          miercoles: [...standardDay],
-          jueves: [...standardDay],
-          viernes: [...standardDay],
-          sabado: Array(11).fill(false).map((_, i) => i < 5),
-          domingo: Array(11).fill(false)
-        });
-        // Also fill the other state variables with defaults so the component does not error.
-        setActualContactFee(contactFeeClp);
-        setHasUsedFirstConsultation(false);
+        console.error('[BookingPage] Error loading public lawyer profile:', pubError);
+        setLawyer(null);
+        setLawyerAvailability(null);
+        lawyerAvailabilityRef.current = null;
+        availabilityInitialized.current = true;
+        setLoading(false);
+        navigate('/search');
         return;
       }
 
-      // Map the public‑view data to the local state variables.
-      setLawyerAvailability(pubData.availability ? (typeof pubData.availability === 'string' ? JSON.parse(pubData.availability) : pubData.availability) : null);
-      setActualContactFee(pubData.hourly_rate_clp ?? contactFeeClp);
-      setHasUsedFirstConsultation(true);
-      // Remaining lawyer‑detail state can be filled from the public view as well.
-      setLawyerName(`${pubData.first_name || ''} ${pubData.last_name || ''}`.trim() || 'Abogado');
-      setLawyerAvatar(pubData.avatar_url || undefined);
-
-      if (pubData.review_count !== undefined) {
-        setHasUsedFirstConsultation(true); // keep existing logic
-      }
-
       let parsedAvailability: Record<string, boolean[]> | null = null;
-      if (data.availability) {
+      if (pubData.availability) {
         try {
-          const rawAvailability = typeof data.availability === 'string'
-            ? JSON.parse(data.availability)
-            : data.availability;
+          const rawAvailability = typeof pubData.availability === 'string'
+            ? JSON.parse(pubData.availability)
+            : pubData.availability;
 
-          if (rawAvailability && typeof rawAvailability === 'object') {
+          if (rawAvailability && typeof rawAvailability === 'object' && !Array.isArray(rawAvailability)) {
             parsedAvailability = rawAvailability as Record<string, boolean[]>;
           }
         } catch (parseError) {
-          console.warn('Error parsing lawyer availability config, defaulting to legacy behavior:', parseError);
+          console.warn('[BookingPage] Error parsing lawyer availability config:', parseError);
         }
       }
 
-      setLawyer({ ...data, availability: parsedAvailability ?? data.availability ?? null });
+      const lawyerData: LawyerProfile = {
+        user_id: pubData.user_id || actualLawyerId,
+        first_name: pubData.first_name || '',
+        last_name: pubData.last_name || '',
+        specialties: Array.isArray(pubData.specialties) ? pubData.specialties : [],
+        avatar_url: pubData.avatar_url || '',
+        hourly_rate_clp: pubData.hourly_rate_clp ?? 0,
+        bio: pubData.bio || '',
+        pjud_verified: Boolean(pubData.pjud_verified),
+        review_count: pubData.review_count ?? 0,
+        availability: parsedAvailability,
+      };
+
+      setLawyer(lawyerData);
       setLawyerAvailability(parsedAvailability);
       lawyerAvailabilityRef.current = parsedAvailability;
       availabilityInitialized.current = true;
@@ -476,44 +472,22 @@ export default function BookingPage() {
         // Read from ref so that lawyerAvailability is NOT a reactive dep of this effect.
         // If it were a dep, every call to setLawyerAvailability would re-run this effect,
         // creating a loop: fetch -> setLawyerAvailability -> re-run effect -> fetch -> ...
-        let availabilityConfig: Record<string, boolean[]> | null = lawyerAvailabilityRef.current ?? null;
+        const availabilityConfig: Record<string, boolean[]> | null = lawyerAvailabilityRef.current ?? null;
 
-        if ((!availabilityConfig || Object.keys(availabilityConfig).length === 0) && actualLawyerId) {
-          const { data: profileData } = await supabase
-            .from('profiles')
-            .select('availability')
-            .eq('user_id', actualLawyerId)
-            .single();
-
-          if (profileData?.availability) {
-            try {
-              const rawAvail =
-                typeof profileData.availability === 'string'
-                  ? JSON.parse(profileData.availability)
-                  : profileData.availability;
-
-              if (rawAvail && typeof rawAvail === 'object' && Object.keys(rawAvail).length > 0) {
-                availabilityConfig = rawAvail as Record<string, boolean[]>;
-                // Sync both state and ref
-                setLawyerAvailability(availabilityConfig);
-                lawyerAvailabilityRef.current = availabilityConfig;
-              }
-            } catch (parseError) {
-              console.warn('[BookingPage] Error parsing availability config:', parseError);
-            }
-          }
+        if (!availabilityConfig || Object.keys(availabilityConfig).length === 0) {
+          setSlotsError(false);
+          setAvailableSlots([]);
+          if (selectedTimeRef.current) setSelectedTime(null);
+          return;
         }
 
         const dayName = getDayName(selectedDate);
-        
-        const dayAvailability = getAvailabilityForDay(availabilityConfig, dayName);
-        
-        const hasCustomAvailability = availabilityConfig && Object.keys(availabilityConfig).length > 0;
 
+        const dayAvailability = getAvailabilityForDay(availabilityConfig, dayName);
         const configFilteredSlots = filterSlotsByConfig(
           baseSlots,
           dayAvailability,
-          Boolean(hasCustomAvailability),
+          true,
           AVAILABILITY_START_HOUR
         );
 
@@ -739,12 +713,7 @@ export default function BookingPage() {
         const isTodayDate = format(date, 'yyyy-MM-dd') === todayStr;
 
         if (!lawyerAvailability || Object.keys(lawyerAvailability).length === 0) {
-          if (isTodayDate) {
-            const lastSlot = new Date(date);
-            lastSlot.setHours(18, 0, 0, 0);
-            return lastSlot.getTime() >= now.getTime() + 15 * 60 * 1000;
-          }
-          return true;
+          return false;
         }
 
         const dayName = getDayName(date);

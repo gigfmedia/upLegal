@@ -79,10 +79,10 @@ export function ContactModal({ isOpen, onClose, lawyerName, lawyerId, service, c
     } else {
       // Solo hacer fetch si no tenemos un precio válido de las props
       const { data: lawyerProfile, error: lawyerError } = await supabase
-        .from('profiles')
+        .from('public_profiles')
         .select('contact_fee_clp')
-        .eq('id', lawyerId)
-        .single();
+        .or(`id.eq.${lawyerId},user_id.eq.${lawyerId}`)
+        .maybeSingle();
 
       if (!lawyerError && lawyerProfile?.contact_fee_clp) {
         setActualContactFee(lawyerProfile.contact_fee_clp);
@@ -253,10 +253,10 @@ export function ContactModal({ isOpen, onClose, lawyerName, lawyerId, service, c
     `;
 
     const { data: lawyerUser, error: lawyerUserError } = await supabase
-      .from('profiles')
+      .from('public_profiles')
       .select('id, user_id')
-      .eq('id', messageData.lawyerId)
-      .single();
+      .or(`id.eq.${messageData.lawyerId},user_id.eq.${messageData.lawyerId}`)
+      .maybeSingle();
 
     if (lawyerUserError || !lawyerUser) {
       console.error('Error al obtener el ID de usuario del abogado:', lawyerUserError);
@@ -291,10 +291,10 @@ export function ContactModal({ isOpen, onClose, lawyerName, lawyerId, service, c
     
     try {
       const { data: lawyerProfile, error: lawyerError } = await supabase
-        .from('profiles')
+        .from('public_profiles')
         .select('contact_fee_clp')
-        .eq('id', lawyerId)
-        .single();
+        .or(`id.eq.${lawyerId},user_id.eq.${lawyerId}`)
+        .maybeSingle();
 
       if (lawyerError || !lawyerProfile) {
         console.error('Error fetching lawyer profile:', lawyerError);

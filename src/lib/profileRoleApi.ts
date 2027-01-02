@@ -44,6 +44,26 @@ export async function persistProfileRole(role: 'client' | 'lawyer'): Promise<{
   return body;
 }
 
+export async function updatePublicListing(
+  enabled: boolean,
+  consent: boolean,
+): Promise<{ success?: boolean; public_listing_enabled: boolean; error?: string }> {
+  const headers = await getAuthHeaders();
+  const response = await fetch(`${resolveApiBaseUrl()}/api/profile/public-listing`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ enabled, consent }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(body.error || 'No se pudo actualizar la publicación de tu perfil.');
+  }
+  if (typeof body.public_listing_enabled !== 'boolean') {
+    throw new Error('Respuesta inesperada del servidor.');
+  }
+  return body;
+}
+
 export async function persistCompanyProfileRole(input: {
   first_name: string;
   last_name: string;

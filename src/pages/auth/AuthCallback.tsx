@@ -148,10 +148,41 @@ export default function AuthCallback() {
                 Math.abs(createdMs - acceptedMs) <= BIND_CONSENT_WINDOW_MS;
               if (transcribed && boundToAttempt) {
                 try {
-                  const { error: transcribeError } = await supabase
-                    .from('profiles')
-                    .update({ terms_accepted_at: transcribed.terms_accepted_at, privacy_acknowledged_at: transcribed.privacy_acknowledged_at, terms_version: transcribed.terms_version, privacy_version: transcribed.privacy_version, updated_at: new Date().toISOString() })
-                    .eq('user_id', user.id);
+                  const transcribedPatch = {
+                    terms_accepted_at: transcribed.terms_accepted_at,
+                    privacy_acknowledged_at: transcribed.privacy_acknowledged_at,
+                    terms_version: transcribed.terms_version,
+                    privacy_version: transcribed.privacy_version,
+                    updated_at: new Date().toISOString(),
+                  };
+                  let transcribeError: unknown = null;
+                  if (consentRow) {
+                    const { error } = await supabase
+                      .from('profiles')
+                      .update(transcribedPatch)
+                      .eq('user_id', user.id);
+                    transcribeError = error;
+                  } else {
+                    const { error: insertError } = await supabase
+                      .from('profiles')
+                      .insert({
+                        id: user.id,
+                        user_id: user.id,
+                        terms_accepted_at: transcribed.terms_accepted_at,
+                        privacy_acknowledged_at: transcribed.privacy_acknowledged_at,
+                        terms_version: transcribed.terms_version,
+                        privacy_version: transcribed.privacy_version,
+                      });
+                    if (insertError && (insertError as { code?: string }).code === '23505') {
+                      const { error: retryError } = await supabase
+                        .from('profiles')
+                        .update(transcribedPatch)
+                        .eq('user_id', user.id);
+                      transcribeError = retryError;
+                    } else {
+                      transcribeError = insertError;
+                    }
+                  }
                   if (!transcribeError) {
                     const { data: transcribeCheck } = await supabase
                       .from('profiles')

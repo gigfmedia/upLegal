@@ -103,6 +103,27 @@ const normalizeDayKey = (value?: string) =>
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z]/g, "");
 
+const parseLawyerAvailability = (raw: unknown): LawyerAvailabilityMap | null => {
+  if (!raw) return null;
+
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+
+  const entries = Object.entries(value as Record<string, unknown>).filter(
+    ([, day]) => Array.isArray(day)
+  );
+
+  return entries.length ? Object.fromEntries(entries) as LawyerAvailabilityMap : null;
+};
+
 const normalizeAvailabilityMap = (
   availability: LawyerAvailabilityMap | null
 ): Record<string, boolean[]> | null => {
@@ -653,99 +674,31 @@ export function ScheduleModal({ isOpen, onClose, lawyerName, hourlyRate, lawyerI
     return slots;
   }, [lawyerAvailability, formData.date, bookedSlots, googleBusySlots]);
 
-  // Fetch lawyer availability
+  // Fetch lawyer availability only from the permitted public view.
   const fetchLawyerAvailability = useCallback(async (lawyerId: string) => {
     if (!lawyerId) {
+      setLawyerAvailability(null);
       return;
     }
     setIsLoadingAvailability(true);
 
     try {
-      // Try public view first – it only returns data for lawyers with public_listing_enabled = true and not blocked.
       const { data: pubData, error: pubError } = await supabase
         .from('public_profiles')
         .select('availability')
         .eq('id', lawyerId)
-        .single();
+        .maybeSingle();
 
-      if (pubError || !pubData) {
-        // Lawyer not in the public view – fall back to a standard business‑hours schedule.
-        const standardDay = Array(11).fill(false).map((_, i) => i < 9); // 9:00‑19:00 = 10 slots
-        setLawyerAvailability({
-          lunes: [...standardDay],
-          martes: [...standardDay],
-          miercoles: [...standardDay],
-          jueves: [...standardDay],
-          viernes: [...standardDay],
-          sabado: Array(11).fill(false).map((_, i) => i < 5), // until 14:00 (5 hours)
-          domingo: Array(11).fill(false)
-        });
-        return;
-      }
-
-      if (!pubData.availability) {
+      if (pubError) {
+        console.error('Error loading lawyer availability:', pubError);
         setLawyerAvailability(null);
         return;
       }
 
-      // Parse the availability if it's a JSON string
-      let availability = pubData.availability;
-      if (typeof availability === 'string') {
-        try {
-          availability = JSON.parse(availability);
-        } catch (parseError) {
-          console.error('Error parsing availability JSON:', parseError);
-          // If the data is "24/7" or empty, default to standard business hours (9am‑6pm, Mon‑Fri)
-          if (pubData.availability === '24/7' || !pubData.availability) {
-            const standardDay = Array(11).fill(false).map((_, i) => i < 9); // 9 hours from 9am = until 6pm
-            setLawyerAvailability({
-              lunes: [...standardDay],
-              martes: [...standardDay],
-              miercoles: [...standardDay],
-              jueves: [...standardDay],
-              viernes: [...standardDay],
-              sabado: Array(11).fill(false).map((_, i) => i < 5),
-              domingo: Array(11).fill(false)
-            });
-            return;
-          }
-        }
-      }
-
-      setLawyerAvailability(availability);
-
-      // Parse the data availability if it's a string
-      let dataAvailability = data.availability;
-      if (typeof dataAvailability === 'string') {
-        try {
-          dataAvailability = JSON.parse(dataAvailability);
-        } catch (parseError) {
-          console.error('Error parsing availability JSON:', parseError);
-          // If the data is "24/7" or empty, default to standard business hours (9am-6pm, Monday to Friday)
-          if (data.availability === '24/7' || !data.availability) {
-            // Create boolean arrays for standard hours (9:00 to 19:00 = 10 slots)
-            // true means available. 
-            // We need to match the length expected by ManageAvailability (usually 11 slots for 9-19)
-            const standardDay = Array(11).fill(false).map((_, i) => i < 9); // 9 hours from 9am = until 6pm
-
-            setLawyerAvailability({
-              lunes: [...standardDay],
-              martes: [...standardDay],
-              miercoles: [...standardDay],
-              jueves: [...standardDay],
-              viernes: [...standardDay],
-              sabado: Array(11).fill(false).map((_, i) => i < 5), // Until 2pm (5 hours)
-              domingo: Array(11).fill(false)
-            });
-            return;
-          }
-        }
-      }
-
-      setLawyerAvailability(availability);
-
+      setLawyerAvailability(parseLawyerAvailability(pubData?.availability));
     } catch (error) {
       console.error('Unexpected error:', error);
+      setLawyerAvailability(null);
     } finally {
       setIsLoadingAvailability(false);
     }
